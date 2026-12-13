@@ -1,6 +1,6 @@
 # Nightly encrypted MongoDB and Synapse PostgreSQL backup on the Dev master
 
-This adds the two datastores that had no backup job. [`backup_datastores.py`](../scripts/backup_datastores.py) dumps one pod, streams the dump through gzip and `age`, and publishes the run folder by a single rename. A failed run leaves no folder behind. It follows the rules of the [MariaDB writer](mariadb-host-backup.md) and reuses its encryption code. Copying to the Storage Box, retention and the monthly restore test follow in a separate change (#533, #282).
+This adds the two datastores that had no backup job. [`backup_datastores.py`](../scripts/backup_datastores.py) dumps one pod, streams the dump through gzip and `age`, and publishes the run folder by a single rename. A failed run leaves no folder behind. PostgreSQL gzips inside the pod (`pg_dump --compress=6`), so the large Synapse dump crosses the Kubernetes API about five times smaller; a broken stream is retried once within the same time limit ([Helm #533](https://github.com/OpenResilienceInitiative/ORISO-Helm/issues/533)). Both archives stay one gzip layer under `age`. It follows the rules of the [MariaDB writer](mariadb-host-backup.md) and reuses its encryption code. Copying to the Storage Box, retention and the monthly restore test follow in a separate change (#533, #282).
 
 | Datastore | Pod | Local folder | File in each run |
 | --- | --- | --- | --- |
