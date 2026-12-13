@@ -149,6 +149,7 @@ class SigNozExposureDefaults(unittest.TestCase):
             config = configmap_data(docs, f"{RELEASE}-k8s-infra-otel-deployment")
             collector = yaml.safe_load(config["otel-deployment-config.yaml"])
             self.assertNotIn("prometheus/oriso-ingress-nginx", collector["receivers"])
+            self.assertNotIn("prometheus/oriso-traefik", collector["receivers"])
 
     def test_local_java_export_fails_when_the_bundled_collector_is_dormant(self):
         for host in ("", f"{COLLECTOR}:4318", f"{COLLECTOR}.default.svc.cluster.local.:4318"):

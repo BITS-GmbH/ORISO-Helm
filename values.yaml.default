@@ -58,6 +58,8 @@ global:
     # Optional cluster-owned ingress-nginx controller to scrape. Environment
     # overlays must opt in because this chart does not install the controller.
     externalIngressNginxNamespace: ""
+    # Optional cluster-owned Traefik to scrape on its metrics entry point (9100).
+    externalTraefikNamespace: ""
     # Optional namespace of the cluster-owned cert-manager controller.
     externalCertManagerNamespace: ""
     dbMetrics: false
