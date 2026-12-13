@@ -75,6 +75,22 @@ the release namespace always stays.
 Traefik controller pods (traefik.controller), added next to ingress-nginx while
 traefik.enabled is on (ORISO-Helm#667). Their namespace or the release namespace.
 */}}
+{{/*
+Egress to the Traefik controller pods on their websecure pod port, while traefik.enabled
+is on. A pod that calls the public host (https://<domain>) is DNATed to a Traefik pod,
+and NetworkPolicy is evaluated after DNAT: the port is websecure (8443), not 443.
+Without it the MatrixRTC OpenID userinfo check is refused and every call fails with 503.
+*/}}
+{{- define "oriso.traefik.websecureEgress" -}}
+{{- if eq (include "oriso.traefik.enabled" .) "true" }}
+- to:
+    {{- include "oriso.traefik.controllerPeer" . | nindent 4 }}
+  ports:
+    - protocol: TCP
+      port: {{ int (dig "websecurePort" 8443 (.Values.traefik.controller | default dict)) }}
+{{- end }}
+{{- end -}}
+
 {{- define "oriso.traefik.controllerPeer" -}}
 {{- if eq (include "oriso.traefik.enabled" .) "true" }}
 {{- $controller := .Values.traefik.controller | default dict }}

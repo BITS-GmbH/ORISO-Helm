@@ -952,6 +952,9 @@ traefik:
     namespace: "traefik"
     podLabels:
       app.kubernetes.io/name: traefik
+    # Pod port of the websecure entry point. Pods that call the public host reach
+    # Traefik on this port after Service DNAT (MatrixRTC userinfo egress).
+    websecurePort: 8443
 
 # IP anonymization proxy — replaces X-Real-IP/X-Forwarded-For with a
 # session-scoped UUID so no ORISO backend ever sees a real client IP.
