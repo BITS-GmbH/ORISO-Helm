@@ -46,13 +46,7 @@ spec:
           name: http
         securityContext:
           {{- include "oriso.containerSecurityContext" (dict "readOnly" false "add" (list "CHOWN" "SETUID" "SETGID" "NET_BIND_SERVICE")) | nindent 10 }}
-        resources:
-          requests:
-            memory: "128Mi"
-            cpu: "50m"
-          limits:
-            memory: "256Mi"
-            cpu: "200m"
+        resources: {{- include "oriso.resources" (dict "root" $ "name" "admin" "values" .Values.admin.resources) | nindent 10 }}
         livenessProbe:
           httpGet:
             path: /admin

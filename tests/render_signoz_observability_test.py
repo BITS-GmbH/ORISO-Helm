@@ -388,10 +388,11 @@ def main() -> None:
     null_resources_job = find(
         null_resources_documents, "Job", "caritas-signoz-observability"
     )
-    assert (
-        null_resources_job["spec"]["template"]["spec"]["containers"][0]["resources"]
-        == {}
-    )
+    # Helm #701: no override means the chart default, not an empty block.
+    assert null_resources_job["spec"]["template"]["spec"]["containers"][0]["resources"] == {
+        "requests": {"cpu": "25m", "memory": "32Mi"},
+        "limits": {"cpu": "500m", "memory": "128Mi"},
+    }
 
     with tempfile.TemporaryDirectory() as temporary_directory:
         chart = pathlib.Path(temporary_directory)

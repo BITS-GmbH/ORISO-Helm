@@ -79,8 +79,7 @@ spec:
             readOnlyRootFilesystem: true
             capabilities:
               drop: ["ALL"]
-          resources:
-            {{- toYaml (get $mcp "resources" | default dict) | nindent 12 }}
+          resources: {{- include "oriso.resources" (dict "root" $ "name" "signozMcpServer" "values" (get $mcp "resources")) | nindent 12 }}
           volumeMounts:
             - name: tmp
               mountPath: /tmp

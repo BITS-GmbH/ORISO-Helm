@@ -39,6 +39,7 @@ spec:
       initContainers:
         - name: fix-permissions
           image: {{ include "oriso.immutableImage" (list "matrix.initImage" .Values.matrix.initImage) | quote }}
+          resources: {{- include "oriso.jobResources" (dict "root" $ "class" "copyChown") | nindent 12 }}
           imagePullPolicy: {{ include "oriso.imagePullPolicy" . | quote }}
           command:
           - sh
@@ -121,11 +122,7 @@ spec:
             scheme: HTTP
           initialDelaySeconds: 10
           periodSeconds: 10
-        # Host values.yaml copies written before matrix.resources existed keep
-        # the previous fixed values through this fallback.
-        {{- $synapseResources := .Values.matrix.resources | default (dict "requests" (dict "cpu" "250m" "memory" "512Mi") "limits" (dict "cpu" "500m" "memory" "1Gi")) }}
-        resources:
-          {{- toYaml $synapseResources | nindent 10 }}
+        resources: {{- include "oriso.resources" (dict "root" $ "name" "synapse" "values" .Values.matrix.resources) | nindent 10 }}
         securityContext:
           {{- include "oriso.containerSecurityContext" (dict) | nindent 10 }}
         volumeMounts:

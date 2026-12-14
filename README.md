@@ -160,6 +160,59 @@ rollout gate that stays off only until the environment's master key Secret and i
 backup exist, and is never switched off afterwards
 ([runbook](runbooks/appointment-encryption-master-key.md)).
 
+### Container resources
+
+Every container, including init containers and Jobs, gets CPU and memory
+requests and a memory limit from the chart. Your values file needs no entry.
+One exception: the optional SigNoz PostgreSQL (`signoz.postgresql.enabled`, off
+in every overlay) has no default; set `signoz.postgresql.resources` if you
+enable it.
+
+| Workloads | Defaults live in |
+|---|---|
+| Templated in this chart | `oriso.resourceDefaults` in `templates/_helpers.tpl` (each entry names its override key) |
+| Keycloak, MariaDB, MongoDB, RabbitMQ, Redis | `charts/<name>/values.yaml` |
+| SigNoz, ClickHouse, ZooKeeper, collector, migrator | `charts/signoz/values.yaml` (lines marked `ORISO (Helm #701)`) |
+| Jobs and init containers | `oriso.resourceDefaults` in `templates/_helpers.tpl` by kind of work, override with `jobResources.<class>` |
+| SigNoz provisioning Job and browser-vitals CronJob | `pythonScript` class default, but override with `signoz.orisoObservability.resources` (not `jobResources`) |
+| MongoDB create-users Job and its init container | `charts/mongodb/values.yaml`, override with `online-counseling-mongodb.jobResources` |
+
+To override, set the workload's key in `values.yaml` or an overlay. Overrides
+deep-merge: setting only `limits.memory` keeps the default requests, and
+`resources: {}` keeps all defaults. For example:
+
+```yaml
+userService:
+  resources:
+    limits:
+      memory: 3Gi          # requests stay at the chart default
+jobResources:
+  pythonScript:
+    limits:
+      cpu: "1"
+```
+
+**Sizing.** Measured on Dev, 25 Nov - 3 Dec 2026. The requests are the p99
+of CPU and memory. The memory limit is at least 1.25x the 7-day peak.
+
+**No CPU limit by default, on purpose**, for the Java services, Keycloak, MariaDB,
+MongoDB, matrix-postgres, ClickHouse, ZooKeeper, Synapse and LiveKit. (One overlay
+exception: `values-dev.yaml` keeps MariaDB Guaranteed at 500m/1Gi requests and
+limits, see #691.) They burst
+to 1-2.6 cores at startup or under load. CPU is compressible, so a CFS cap only
+slows startup and request latency; it never prevents an OOM kill. Synapse was
+throttled at a 500m limit on 21 Nov 2026 and MatrixRTC calls failed behind it.
+Their CPU request is the share they are guaranteed when a node is busy. The
+Java images use `-XX:MaxRAMPercentage=75`, so the memory limit also sets the
+heap, unless `userService.jvm.toolOptions` passes an explicit `-Xmx`, which
+wins. Dev caps the UserService heap that way (`-Xmx640m`), so raising its
+memory limit there does not enlarge the heap.
+
+**Restart impact.** A change to a default changes the pod templates, so every
+affected pod restarts once at the next `helm upgrade`. That includes ClickHouse,
+through the operator. Nothing rolls out on its own. Check node headroom first:
+the defaults request about 12 GiB of memory for the long-running pods.
+
 ### Move ingress header and rate-status snippets to controller settings
 
 Before switching routes, prepare the serving ingress-nginx controller with

@@ -65,8 +65,7 @@ spec:
             {{- end }}
             - name: tmp
               mountPath: /tmp/mcs
-          resources:
-            {{- toYaml .Values.mediaScanner.resources | nindent 12 }}
+          resources: {{- include "oriso.resources" (dict "root" $ "name" "mediaScanner" "values" .Values.mediaScanner.resources) | nindent 12 }}
           readinessProbe:
             httpGet:
               path: /_matrix/media_proxy/unstable/public_key
@@ -102,8 +101,7 @@ spec:
             allowPrivilegeEscalation: false
             capabilities:
               drop: ["ALL"]
-          resources:
-            {{- toYaml .Values.mediaScanner.clamavResources | nindent 12 }}
+          resources: {{- include "oriso.resources" (dict "root" $ "name" "clamav" "values" .Values.mediaScanner.clamavResources) | nindent 12 }}
           readinessProbe:
             tcpSocket:
               port: {{ .Values.mediaScanner.clamavPort }}

@@ -1,0 +1,9 @@
+# Defaults for this subchart; override under `online-counseling-rabbitmq:` in
+# your values file. Overrides deep-merge: setting only limits.memory keeps the
+# requests. Sizing basis: oriso.resourceDefaults in templates/_helpers.tpl (Helm #701).
+
+# RabbitMQ (Erlang VM; memory watermark is 40% of the limit).
+# Dev p99 127 MiB / 8m, peak 127 MiB / 12m.
+resources:
+  requests: {cpu: 10m, memory: 128Mi}
+  limits: {cpu: "1", memory: 384Mi}

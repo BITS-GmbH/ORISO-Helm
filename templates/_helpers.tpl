@@ -695,3 +695,156 @@ capabilities:
   add: {{ toJson . }}
   {{- end }}
 {{- end -}}
+
+{{- /*
+Container resources (Helm #701): the chart default for `name` from
+oriso.resourceDefaults (end of this file), deep-merged with the operator override
+`values` (a resources map, may be nil or {}). Unset keys keep the default.
+Usage: resources: {{- include "oriso.resources" (dict "root" $ "name" "frontend" "values" .Values.frontend.resources) | nindent 12 }}
+*/ -}}
+{{- define "oriso.resources" -}}
+{{- $all := include "oriso.resourceDefaults" .root | fromYaml -}}
+{{- $defaults := get $all .name -}}
+{{- if not $defaults -}}
+{{- fail (printf "oriso.resourceDefaults has no entry %q" .name) -}}
+{{- end -}}
+{{- toYaml (mergeOverwrite (deepCopy $defaults) (deepCopy (.values | default dict))) -}}
+{{- end -}}
+
+{{- /*
+Resources for a Job, CronJob or init container of class `class`
+(waitLoop, copyChown, pythonScript, dbClient, mongosh, kcadm), overridable
+per class through jobResources.<class>.
+*/ -}}
+{{- define "oriso.jobResources" -}}
+{{- $overrides := get .root.Values "jobResources" | default dict -}}
+{{- include "oriso.resources" (dict "root" .root "name" .class "values" (get $overrides .class)) -}}
+{{- end -}}
+
+{{- /* Container resource defaults (Helm #701), read by oriso.resources above.
+Plain YAML inside the define; kept in _helpers.tpl so every template that
+includes the helpers also has the defaults. */ -}}
+{{- define "oriso.resourceDefaults" }}
+# Container resource defaults for workloads templated in this chart (Helm #701).
+#
+# Every container renders these unless the operator overrides them. An
+# override deep-merges into the default: setting only limits.memory keeps the
+# default requests, and `resources: {}` keeps all defaults. The override key
+# of each entry is named next to it. Subcharts keep their defaults in
+# charts/<name>/values.yaml, SigNoz in charts/signoz/values.yaml.
+#
+# Sizing: Dev, 25 Nov - 3 Dec 2026, SigNoz container.cpu.usage and
+# container.memory.working_set (30 s samples):
+#   requests.cpu    = CPU p99, rounded up to 10m (Java services: at least 100m)
+#   requests.memory = memory p99, rounded up to 32 MiB
+#   limits.memory   = max(previous Dev limit, 1.25 x 7-day peak)
+#   limits.cpu      = max(previous Dev limit, 1.5 x CPU peak), only for small
+#                     stateless containers
+# No CPU limit, on purpose, for the Java services, Synapse and LiveKit: they
+# burst to 1-2.6 cores at startup or under load, CPU is compressible (no OOM
+# risk), and a CFS cap only slows startup and request latency. Their CPU
+# request is their guaranteed share when a node is busy.
+# The Java images run with -XX:MaxRAMPercentage=75: limits.memory also sets
+# the heap.
+
+# Java services (no CPU limit).
+userservice:            # userService.resources; peak 1343 MiB (#698, 23-30 Nov)
+  requests: {cpu: 170m, memory: 1536Mi}
+  limits: {memory: 2Gi}
+agencyservice:          # agencyService.resources
+  requests: {cpu: 100m, memory: 736Mi}
+  limits: {memory: 1280Mi}
+consultingtypeservice:  # consultingTypeService.resources
+  requests: {cpu: 100m, memory: 704Mi}
+  limits: {memory: 1Gi}
+tenantservice:          # tenantService.resources
+  requests: {cpu: 110m, memory: 608Mi}
+  limits: {memory: 1Gi}
+addonservice:           # addonService.resources
+  requests: {cpu: 100m, memory: 640Mi}
+  limits: {memory: 1Gi}
+
+# Matrix and calls.
+synapse:                # matrix.resources; no CPU limit: throttling delays every client request
+  requests: {cpu: 190m, memory: 320Mi}
+  limits: {memory: 1Gi}
+matrixPostgres:         # matrix.postgresResources; database, no CPU limit
+  requests: {cpu: 90m, memory: 768Mi}
+  limits: {memory: 2Gi}
+livekit:                # livekit.resources; media SFU, no CPU limit (throttling = call jitter)
+  requests: {cpu: 10m, memory: 96Mi}
+  limits: {memory: 512Mi}
+elementCall:            # elementCall.resources
+  requests: {cpu: 10m, memory: 32Mi}
+  limits: {cpu: 200m, memory: 64Mi}
+matrixrtcGateway:       # matrixrtcAuth.gateway.resources
+  requests: {cpu: 10m, memory: 96Mi}
+  limits: {cpu: 500m, memory: 192Mi}
+matrixrtcAuthorization: # matrixrtcAuth.upstream.resources
+  requests: {cpu: 10m, memory: 32Mi}
+  limits: {cpu: 200m, memory: 128Mi}
+
+# Frontends and tools.
+frontend:               # frontend.resources
+  requests: {cpu: 70m, memory: 96Mi}
+  limits: {cpu: "1", memory: 256Mi}
+admin:                  # admin.resources
+  requests: {cpu: 10m, memory: 96Mi}
+  limits: {cpu: 300m, memory: 256Mi}
+storybook:              # storybook.resources (both storybook Deployments)
+  requests: {cpu: 10m, memory: 32Mi}
+  limits: {cpu: 500m, memory: 128Mi}
+healthDashboard:        # healthDashboard.resources
+  requests: {cpu: 10m, memory: 96Mi}
+  limits: {cpu: 500m, memory: 192Mi}
+nginxController:        # nginxController.resources; limits kept from Dev (#698) for traffic bursts
+  requests: {cpu: 40m, memory: 160Mi}
+  limits: {cpu: "1", memory: 512Mi}
+ipAnonymizer:           # ipAnonymizer.resources; measured in ip-anonymizer-test
+  requests: {cpu: 10m, memory: 16Mi}
+  limits: {cpu: 200m, memory: 64Mi}
+mediaScanner:           # mediaScanner.resources; not deployed on Dev, previous default kept
+  requests: {cpu: 100m, memory: 256Mi}
+  limits: {cpu: 500m, memory: 512Mi}
+clamav:                 # mediaScanner.clamavResources; signatures need about 1 GiB
+  requests: {cpu: 200m, memory: 1Gi}
+  limits: {cpu: "1", memory: 2Gi}
+
+# Observability workloads templated here (SigNoz itself: charts/signoz/values.yaml).
+k8sInfraAgent:          # signozCollector.resources (DaemonSet, one per node)
+  requests: {cpu: 60m, memory: 192Mi}
+  limits: {cpu: 500m, memory: 512Mi}
+k8sInfraDeployment:     # signozCollector.resources (cluster receiver)
+  requests: {cpu: 40m, memory: 256Mi}
+  limits: {cpu: 500m, memory: 512Mi}
+signozMcpServer:        # signoz.orisoMcpServer.resources
+  requests: {cpu: 10m, memory: 128Mi}
+  limits: {cpu: 700m, memory: 512Mi}
+signozIngressRouteGateway:  # signoz.orisoIngress.routeGatewayResources; previous fixed values
+  requests: {cpu: 10m, memory: 32Mi}
+  limits: {memory: 128Mi}
+signozDeploymentIdentity:   # signoz.orisoObservability.deploymentIdentity.resources; previous fixed values
+  requests: {cpu: 15m, memory: 24Mi}
+  limits: {cpu: 150m, memory: 96Mi}
+
+# Jobs, CronJobs and init containers, by kind of work (override: jobResources.<class>).
+# They finish within one 30 s sample, so they are sized from the image, not measured.
+waitLoop:               # busybox/curl/redis-cli polling a dependency; measured 9 MiB
+  requests: {cpu: 10m, memory: 16Mi}
+  limits: {cpu: 100m, memory: 64Mi}
+copyChown:              # copies files or fixes ownership once
+  requests: {cpu: 10m, memory: 16Mi}
+  limits: {cpu: 500m, memory: 64Mi}
+pythonScript:           # python:3.13-alpine reconcilers; measured 12-15 MiB, up to 322m CPU
+  requests: {cpu: 25m, memory: 32Mi}
+  limits: {cpu: 500m, memory: 128Mi}
+dbClient:               # mariadb / mongo shell one-shots
+  requests: {cpu: 25m, memory: 64Mi}
+  limits: {cpu: 500m, memory: 256Mi}
+mongosh:                # Node.js mongo shell
+  requests: {cpu: 25m, memory: 128Mi}
+  limits: {cpu: 500m, memory: 384Mi}
+kcadm:                  # Keycloak admin CLI starts a JVM
+  requests: {cpu: 50m, memory: 256Mi}
+  limits: {cpu: "1", memory: 512Mi}
+{{- end }}

@@ -33,10 +33,7 @@ spec:
         {{- include "oriso.podSecurityContext" (dict "user" 65532) | nindent 8 }}
       containers:
         - name: agencyservice
-          {{- with .Values.agencyService.resources }}
-          resources:
-            {{- toYaml . | nindent 12 }}
-          {{- end }}
+          resources: {{- include "oriso.resources" (dict "root" $ "name" "agencyservice" "values" .Values.agencyService.resources) | nindent 12 }}
           image: {{ include "oriso.immutableImage" (list "agencyService.image" .Values.agencyService.image) | quote }}
           imagePullPolicy: {{ include "oriso.imagePullPolicy" . | quote }}
           env:

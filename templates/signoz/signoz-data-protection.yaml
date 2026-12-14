@@ -258,12 +258,7 @@ spec:
             readOnlyRootFilesystem: true
             capabilities:
               drop: ["ALL"]
-          resources:
-            requests:
-              cpu: 10m
-              memory: 32Mi
-            limits:
-              memory: 64Mi
+          resources: {{- include "oriso.jobResources" (dict "root" $ "class" "pythonScript") | nindent 12 }}
 {{- end }}
 {{- if and (get $backup "enabled" | default false) $sqliteClaim }}
 {{- /* A second pod can never mount a ReadWriteOncePod claim beside SigNoz, so the backup would stay Pending. */ -}}
@@ -426,12 +421,7 @@ spec:
                 readOnlyRootFilesystem: true
                 capabilities:
                   drop: ["ALL"]
-              resources:
-                requests:
-                  cpu: 10m
-                  memory: 32Mi
-                limits:
-                  memory: 128Mi
+              resources: {{- include "oriso.jobResources" (dict "root" $ "class" "pythonScript") | nindent 16 }}
               volumeMounts:
                 - name: scripts
                   mountPath: /scripts
@@ -571,12 +561,7 @@ spec:
                 readOnlyRootFilesystem: true
                 capabilities:
                   drop: ["ALL"]
-              resources:
-                requests:
-                  cpu: 10m
-                  memory: 64Mi
-                limits:
-                  memory: 128Mi
+              resources: {{- include "oriso.jobResources" (dict "root" $ "class" "pythonScript") | nindent 16 }}
               volumeMounts:
                 - name: scripts
                   mountPath: /scripts

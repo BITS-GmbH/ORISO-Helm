@@ -233,14 +233,11 @@ matrix:
   image: "matrixdotorg/synapse:v1.158.0"
   # Synapse container resources. Synapse is a single Python process; CFS
   # throttling at the limit delays every client request, including the
-  # MatrixRTC token check behind /livekit/jwt/sfu/get. Raise per environment.
-  resources:
-    requests:
-      cpu: 250m
-      memory: 512Mi
-    limits:
-      cpu: 500m
-      memory: 1Gi
+  # MatrixRTC token check behind /livekit/jwt/sfu/get, so the default has no
+  # CPU limit.
+  # Chart default: `synapse` in oriso.resourceDefaults (templates/_helpers.tpl). Keys set here deep-merge over it
+  # (e.g. only limits.memory); `{}` keeps the default.
+  resources: {}
   # Synapse delete_stale_devices_after (e.g. "90d"). Empty = never delete.
   # A deleted browser device signs that browser out of Matrix and drops its
   # encryption keys, so set it per environment after the product decision.
@@ -343,6 +340,8 @@ storybook:
   adminImage: "ghcr.io/openresilienceinitiative/oriso-admin-storybook:dev"
   pullPolicy: Always
   imagePullSecrets: []
+  # Chart default: `storybook` in oriso.resourceDefaults (templates/_helpers.tpl). Keys set here deep-merge over it
+  # (e.g. only limits.memory); `{}` keeps the default.
   resources: {}
   ingress:
     authSecret: ""
@@ -383,20 +382,10 @@ mediaScanner:
   resultCache:
     maxSize: 1024
     ttl: "1h"
-  resources:
-    requests:
-      cpu: "100m"
-      memory: "256Mi"
-    limits:
-      cpu: "500m"
-      memory: "512Mi"
-  clamavResources:
-    requests:
-      cpu: "200m"
-      memory: "1Gi"
-    limits:
-      cpu: "1"
-      memory: "2Gi"
+  # Chart default: `mediaScanner` and `clamav` in oriso.resourceDefaults (templates/_helpers.tpl). Keys set here deep-merge over it
+  # (e.g. only limits.memory); `{}` keeps the default.
+  resources: {}
+  clamavResources: {}
 
 # ---------- Infrastructure Services ----------------------------------------------------------------------------------
 
@@ -408,7 +397,8 @@ admin:
   journeysEnabled: true
 # MongoDB
 online-counseling-mongodb:
-  # Size container requests and limits in the environment overlay.
+  # Chart default: charts/mongodb/values.yaml. Keys set here deep-merge over it
+  # (e.g. only limits.memory); `{}` keeps the default.
   resources: {}
   imageName: "mongo"
   imageVersion: "5.0"
@@ -445,7 +435,8 @@ networkPolicies:
 
 # MariaDB
 online-counseling-mariadb:
-  # Size container requests and limits in the environment overlay.
+  # Chart default: charts/mariadb/values.yaml. Keys set here deep-merge over it
+  # (e.g. only limits.memory); `{}` keeps the default.
   resources: {}
   imageName: "mariadb"
   imageVersion: "11.0.6"
@@ -733,17 +724,15 @@ addonService:
     enabled: true
   ingress:
     proxyBodySize: "16m"
-  resources:
-    requests:
-      cpu: "50m"
-      memory: "384Mi"
-    limits:
-      memory: "768Mi"
+  # Chart default: `addonservice` in oriso.resourceDefaults (templates/_helpers.tpl). Keys set here deep-merge over it
+  # (e.g. only limits.memory); `{}` keeps the default.
+  resources: {}
 
 
 # User service
 userService:
-  # Size container requests and limits in the environment overlay.
+  # Chart default: `userservice` in oriso.resourceDefaults (templates/_helpers.tpl). Keys set here deep-merge over it
+  # (e.g. only limits.memory); `{}` keeps the default.
   resources: {}
   # Optional JVM settings (#724). Unset renders nothing; -Xmx in toolOptions
   # overrides the image's -XX:MaxRAMPercentage=75.
@@ -1013,13 +1002,9 @@ signoz:
       apiKeySecretName: ""
     # Existing SigNoz notification channel; the chart does not create it.
     channelName: "oriso-alerts-slack"
-    resources:
-      requests:
-        cpu: 25m
-        memory: 32Mi
-      limits:
-        cpu: 250m
-        memory: 128Mi
+    # Chart default: `pythonScript` in oriso.resourceDefaults (templates/_helpers.tpl). Keys set here deep-merge over it
+    # (e.g. only limits.memory); `{}` keeps the default.
+    resources: {}
   signoz:
     env:
       signoz_global_external__url: "https://your-domain.example.com/signoz"
@@ -1040,13 +1025,10 @@ signoz:
     nodeSelector: {}
     tolerations: []
     image: "docker.io/signoz/signoz-mcp-server:v0.20.0@sha256:b739763a41a0e50741c886fceb9bf2acae45b8adba22d313e1960b35cd5880af"
-    resources:
-      requests:
-        cpu: 25m
-        memory: 128Mi
-      limits:
-        # Upstream asks for at least 512Mi in containers.
-        memory: 512Mi
+    # Upstream asks for at least 512Mi in containers.
+    # Chart default: `signozMcpServer` in oriso.resourceDefaults (templates/_helpers.tpl). Keys set here deep-merge over it
+    # (e.g. only limits.memory); `{}` keeps the default.
+    resources: {}
   # Data protection (templates/signoz/signoz-data-protection.yaml): volumes
   # switched to reclaim Retain after every upgrade, daily signoz.db backup.
   # Helm#706: SigNoz session signing key, generated once into the
@@ -1081,12 +1063,9 @@ signoz:
     additionalEnvs:
       # Stamped onto browser metrics; must equal global.observability.deploymentEnvironment.
       ORISO_DEPLOYMENT_ENVIRONMENT: ""
-    resources:
-      requests:
-        cpu: 100m
-        memory: 200Mi
-      limits:
-        memory: 1Gi
+    # Chart default: charts/signoz/values.yaml `otelCollector.resources`. Keys set here deep-merge over it
+    # (e.g. only limits.memory); `{}` keeps the default.
+    resources: {}
     ports:
       jaeger-thrift:
         enabled: false
@@ -1123,13 +1102,9 @@ signozCollector:
     repository: docker.io/otel/opentelemetry-collector-contrib
     tag: "0.139.0"
     pullPolicy: ""
-  resources:
-    requests:
-      cpu: 100m
-      memory: 128Mi
-    limits:
-      cpu: 500m
-      memory: 512Mi
+  # Chart default: `k8sInfraAgent` and `k8sInfraDeployment` in oriso.resourceDefaults (templates/_helpers.tpl). Keys set here deep-merge over it
+  # (e.g. only limits.memory); `{}` keeps the default.
+  resources: {}
 
 # Data store monitoring (global.observability.dbMetrics). The reconcile job uses
 # the stores' own images for MariaDB and MongoDB and this curl image for the
@@ -1154,6 +1129,8 @@ healthDashboard:
     pullPolicy: ""
   replicas: 1
   namespace: ""
+  # Chart default: `healthDashboard` in oriso.resourceDefaults (templates/_helpers.tpl). Keys set here deep-merge over it
+  # (e.g. only limits.memory); `{}` keeps the default.
   resources: {}
   service:
     type: ClusterIP

@@ -83,10 +83,7 @@ spec:
             readOnlyRootFilesystem: true
             capabilities:
               drop: ["ALL"]
-          {{- with .Values.addonService.resources }}
-          resources:
-            {{- toYaml . | nindent 12 }}
-          {{- end }}
+          resources: {{- include "oriso.resources" (dict "root" $ "name" "addonservice" "values" .Values.addonService.resources) | nindent 12 }}
           volumeMounts:
             - name: tmp
               mountPath: /tmp

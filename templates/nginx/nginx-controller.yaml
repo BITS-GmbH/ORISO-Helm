@@ -48,10 +48,7 @@ spec:
         {{- include "oriso.podSecurityContext" (dict "user" 101 "group" 82) | nindent 8 }}
       containers:
         - name: controller
-          {{- with .Values.nginxController.resources }}
-          resources:
-            {{- toYaml . | nindent 12 }}
-          {{- end }}
+          resources: {{- include "oriso.resources" (dict "root" $ "name" "nginxController" "values" .Values.nginxController.resources) | nindent 12 }}
           image: registry.k8s.io/ingress-nginx/controller:v1.12.2
           imagePullPolicy: {{ include "oriso.imagePullPolicy" . | quote }}
           args:

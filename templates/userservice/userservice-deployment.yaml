@@ -858,7 +858,7 @@ spec:
             periodSeconds: 10
             timeoutSeconds: 3
             failureThreshold: 3
-          resources: {{- toYaml (.Values.userService.resources | default dict) | nindent 12 }}
+          resources: {{- include "oriso.resources" (dict "root" $ "name" "userservice" "values" .Values.userService.resources) | nindent 12 }}
           securityContext:
             {{- include "oriso.containerSecurityContext" (dict) | nindent 12 }}
           volumeMounts:

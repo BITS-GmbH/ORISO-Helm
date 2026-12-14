@@ -1,0 +1,13 @@
+# Defaults for this subchart; override under `online-counseling-redis:` in
+# your values file. Overrides deep-merge: setting only limits.memory keeps the
+# requests. Sizing basis: oriso.resourceDefaults in templates/_helpers.tpl (Helm #701).
+
+# Redis. Dev p99 8 MiB / 22m.
+resources:
+  requests: {cpu: 30m, memory: 32Mi}
+  limits: {cpu: 500m, memory: 256Mi}
+
+# redis-exporter sidecar. Dev p99 6 MiB.
+exporterResources:
+  requests: {cpu: 10m, memory: 32Mi}
+  limits: {cpu: 100m, memory: 64Mi}

@@ -76,6 +76,5 @@ spec:
             - name: otel-deployment-config-vol
               mountPath: /conf
           {{- include "oriso.signozCollector.probes" . | nindent 10 }}
-          resources:
-            {{- toYaml (get $c "resources" | default dict) | nindent 12 }}
+          resources: {{- include "oriso.resources" (dict "root" $ "name" "k8sInfraDeployment" "values" (get $c "resources")) | nindent 12 }}
 {{- end -}}

@@ -28,6 +28,7 @@ spec:
         {{- include "oriso.podSecurityContext" (dict "user" 65532) | nindent 8 }}
       initContainers:
         - name: wait-for-matrixrtc-membership-token
+          resources: {{- include "oriso.jobResources" (dict "root" $ "class" "waitLoop") | nindent 12 }}
           securityContext:
             {{- include "oriso.containerSecurityContext" (dict) | nindent 12 }}
           image: {{ include "oriso.immutableImage" (list "elementCall.healthcheckImage" .Values.elementCall.healthcheckImage) | quote }}
@@ -57,10 +58,7 @@ spec:
               readOnly: true
       containers:
         - name: gateway
-          {{- with .Values.matrixrtcAuth.gateway.resources }}
-          resources:
-            {{- toYaml . | nindent 12 }}
-          {{- end }}
+          resources: {{- include "oriso.resources" (dict "root" $ "name" "matrixrtcGateway" "values" .Values.matrixrtcAuth.gateway.resources) | nindent 12 }}
           image: {{ include "oriso.immutableImage" (list "matrixrtcAuth.gateway.image" .Values.matrixrtcAuth.gateway.image) | quote }}
           imagePullPolicy: {{ default (include "oriso.imagePullPolicy" .) .Values.matrixrtcAuth.gateway.pullPolicy | quote }}
           securityContext:
@@ -210,6 +208,7 @@ spec:
         {{- include "oriso.podSecurityContext" (dict "user" 65532) | nindent 8 }}
       initContainers:
         - name: wait-for-redis
+          resources: {{- include "oriso.jobResources" (dict "root" $ "class" "waitLoop") | nindent 12 }}
           securityContext:
             {{- include "oriso.containerSecurityContext" (dict) | nindent 12 }}
           image: {{ printf "%s:%s" (index .Values "online-counseling-redis").imageName (index .Values "online-counseling-redis").imageVersion | quote }}
@@ -235,10 +234,7 @@ spec:
                   key: REDIS_DEFAULT_PASS
       containers:
         - name: authorization-service
-          {{- with .Values.matrixrtcAuth.upstream.resources }}
-          resources:
-            {{- toYaml . | nindent 12 }}
-          {{- end }}
+          resources: {{- include "oriso.resources" (dict "root" $ "name" "matrixrtcAuthorization" "values" .Values.matrixrtcAuth.upstream.resources) | nindent 12 }}
           image: {{ include "oriso.immutableImage" (list "matrixrtcAuth.upstream.image" .Values.matrixrtcAuth.upstream.image) | quote }}
           imagePullPolicy: {{ default (include "oriso.imagePullPolicy" .) .Values.matrixrtcAuth.upstream.pullPolicy | quote }}
           securityContext:

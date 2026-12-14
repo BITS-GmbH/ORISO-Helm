@@ -80,12 +80,15 @@ class MariadbEvictionResilienceTest(unittest.TestCase):
         self.assertEqual(pdb["metadata"]["name"], "mariadb-pdb")
         self.assertEqual(pdb["spec"]["minAvailable"], 1)
 
-    def test_default_and_production_render_no_pdb_or_limits(self):
+    def test_default_and_production_render_no_pdb_and_stay_burstable(self):
+        # Chart defaults (Helm #701): requests below a memory limit, no CPU limit.
         for overlays in ((), ("values-prod.yaml",)):
             with self.subTest(overlays=overlays):
                 docs = render(*overlays)
                 self.assertEqual(mariadb_pdbs(docs), [])
-                self.assertNotIn("limits", mariadb_container(docs).get("resources", {}))
+                resources = mariadb_container(docs)["resources"]
+                self.assertNotIn("cpu", resources["limits"])
+                self.assertNotEqual(resources["requests"]["memory"], resources["limits"]["memory"])
 
 
 if __name__ == "__main__":

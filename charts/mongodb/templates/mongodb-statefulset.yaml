@@ -28,6 +28,9 @@ spec:
         {{- include "oriso.podSecurityContext" (dict "user" 999 "fsGroup" 999) | nindent 8 }}
       initContainers:
         - name: add-keyfile
+          {{- with .Values.initResources }}
+          resources: {{- toYaml . | nindent 12 }}
+          {{- end }}
           image: {{ .Values.imageName }}:{{ .Values.imageVersion }}
           imagePullPolicy: {{ include "oriso.imagePullPolicy" . | quote }}
           command: ["bash", "-c"]

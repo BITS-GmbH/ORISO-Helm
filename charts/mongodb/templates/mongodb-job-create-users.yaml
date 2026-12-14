@@ -20,6 +20,9 @@ spec:
         {{- include "oriso.podSecurityContext" (dict "user" 999) | nindent 8 }}
       initContainers:
         - name: wait-for-mongo-ready
+          {{- with .Values.jobResources }}
+          resources: {{- toYaml . | nindent 12 }}
+          {{- end }}
           # mongosh writes its history under $HOME.
           securityContext:
             {{- include "oriso.containerSecurityContext" (dict "readOnly" false) | nindent 12 }}
@@ -51,6 +54,9 @@ spec:
               exit 1
       containers:
         - name: create-mongo-users
+          {{- with .Values.jobResources }}
+          resources: {{- toYaml . | nindent 12 }}
+          {{- end }}
           # mongosh writes its history under $HOME.
           securityContext:
             {{- include "oriso.containerSecurityContext" (dict "readOnly" false) | nindent 12 }}

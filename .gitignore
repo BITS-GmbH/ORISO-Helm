@@ -1,6 +1,8 @@
 secrets.yaml
 .idea/
 values.yaml
+# Subchart defaults are part of the chart (Helm #701); only the operator's root copy is local.
+!charts/*/values.yaml
 .claude/
 
 # helm dependency update artifacts (subcharts are vendored unpacked)

@@ -50,6 +50,7 @@ spec:
       securityContext:
         {{- include "oriso.containerSecurityContext" (dict) | nindent 8 }}
       image: {{ printf "%s:%s" $mariadb.imageName $mariadb.imageVersion | quote }}
+      resources: {{- include "oriso.jobResources" (dict "root" $ "class" "dbClient") | nindent 8 }}
       imagePullPolicy: {{ include "oriso.imagePullPolicy" . | quote }}
       env:
         - name: HOME

@@ -874,13 +874,13 @@ def clickhouse_resources(docs: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 def assert_clickhouse_memory_on_dev() -> None:
     # A limit stops ClickHouse taking the whole worker; the request lets the
-    # scheduler see what it really uses.
+    # scheduler see what it really uses. Chart defaults since Helm #701; no CPU limit (#474).
     docs = render("values-dev.yaml")
     assert clickhouse_resources(docs) == [{
-        "requests": {"cpu": "100m", "memory": "2Gi"},
+        "requests": {"cpu": "1160m", "memory": "2Gi"},
         "limits": {"memory": "3584Mi"},
     }]
-    # The default caches (5 GiB each) would not fit under that limit (Helm#583).
+    # The upstream caches (5 GiB each) would not fit under that limit (Helm#583).
     [chi] = [doc for doc in docs if doc.get("kind") == "ClickHouseInstallation"]
     # The live data claim is 25Gi; a smaller template would ask to shrink it.
     assert [

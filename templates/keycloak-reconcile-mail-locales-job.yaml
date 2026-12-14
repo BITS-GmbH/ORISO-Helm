@@ -31,6 +31,7 @@ spec:
       initContainers:
         - name: verify-keycloak-mail-theme
           image: "{{ $kc.imageName }}:{{ $kc.imageVersion }}"
+          resources: {{- include "oriso.jobResources" (dict "root" $ "class" "waitLoop") | nindent 12 }}
           imagePullPolicy: {{ include "oriso.imagePullPolicy" . | quote }}
           securityContext:
             allowPrivilegeEscalation: false
@@ -61,13 +62,7 @@ spec:
             readOnlyRootFilesystem: true
             capabilities:
               drop: ["ALL"]
-          resources:
-            requests:
-              cpu: 25m
-              memory: 32Mi
-            limits:
-              cpu: 250m
-              memory: 64Mi
+          resources: {{- include "oriso.jobResources" (dict "root" $ "class" "pythonScript") | nindent 12 }}
           env:
             - name: POD_NAMESPACE
               valueFrom:
