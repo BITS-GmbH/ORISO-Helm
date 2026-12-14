@@ -60,6 +60,7 @@ processors:
     timeout: 2s
 {{- $podScrape := eq (include "oriso.podScrape.enabled" .) "true" }}
 {{- $ingressNs := get (get (.Values.global | default dict) "observability" | default dict) "externalIngressNginxNamespace" | default "" }}
+{{- $traefikNs := get (get (.Values.global | default dict) "observability" | default dict) "externalTraefikNamespace" | default "" }}
 receivers:
   k8s_cluster:
     allocatable_types_to_report:
@@ -160,6 +161,34 @@ receivers:
         - source_labels: [__meta_kubernetes_pod_name]
           target_label: k8s_pod_name
 {{- end }}
+{{- if $traefikNs }}
+  # Cluster-wide Traefik that is not installed by this chart (Dev, Helm#468/#667):
+  # scraped by pod IP on its Prometheus "metrics" entry point (Traefik chart
+  # default 9100), only in the named namespace.
+  prometheus/oriso-traefik:
+    config:
+      scrape_configs:
+      - job_name: traefik
+        scrape_interval: 30s
+        scrape_timeout: 10s
+        kubernetes_sd_configs:
+        - role: pod
+          namespaces:
+            names:
+            - {{ $traefikNs }}
+        relabel_configs:
+        - source_labels: [__meta_kubernetes_pod_label_app_kubernetes_io_name]
+          action: keep
+          regex: traefik
+        - source_labels: [__meta_kubernetes_pod_ip]
+          action: replace
+          replacement: $$1:9100
+          target_label: __address__
+        - source_labels: [__meta_kubernetes_namespace]
+          target_label: k8s_namespace_name
+        - source_labels: [__meta_kubernetes_pod_name]
+          target_label: k8s_pod_name
+{{- end }}
 {{- $certificateNs := get (get (.Values.global | default dict) "observability" | default dict) "externalCertManagerNamespace" | default "" }}
 {{- if and $certificateNs (eq (include "oriso.appMetrics.enabled" .) "true") }}
   # Discover the external controller directly. Only the release namespace's
@@ -246,7 +275,7 @@ service:
       - batch
       receivers:
       - k8s_cluster
-{{- if or $podScrape $ingressNs }}
+{{- if or $podScrape $ingressNs $traefikNs }}
     metrics/apps:
       exporters:
       - otlphttp
@@ -260,6 +289,9 @@ service:
 {{- end }}
 {{- if $ingressNs }}
       - prometheus/oriso-ingress-nginx
+{{- end }}
+{{- if $traefikNs }}
+      - prometheus/oriso-traefik
 {{- end }}
 {{- if and $certificateNs (eq (include "oriso.appMetrics.enabled" .) "true") }}
       - prometheus/oriso-cert-manager

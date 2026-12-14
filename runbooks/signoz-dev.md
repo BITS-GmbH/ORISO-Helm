@@ -526,6 +526,20 @@ data from the last 5 minutes must appear. If it does not, check the controller
 args (`kubectl -n ingress-nginx get deploy ingress-nginx-controller -o yaml | grep enable-metrics`)
 and the collector log for `ingress-nginx` scrape errors.
 
+## Traefik metrics
+
+Traefik serves Dev since 2026-12-11 ([Helm #667](https://github.com/OpenResilienceInitiative/ORISO-Helm/issues/667));
+it runs in the namespace `traefik`, outside the Helm release.
+`global.observability.externalTraefikNamespace: traefik` (Dev) makes the
+cluster collector scrape its pod IPs on port 9100, the `metrics` entry point
+(`--metrics.prometheus.entrypoint=metrics`). Like the nginx scrape it requires
+`signozCollector.enabled=true`.
+
+After the rollout, in SigNoz open Metrics and search `traefik_entrypoint_requests_total`;
+data from the last 5 minutes must appear. If it does not, check the Traefik args
+(`kubectl -n traefik get deploy traefik -o yaml | grep metrics`) and the
+collector log for `traefik` scrape errors.
+
 ## Forward Dev alerts to Buzz and OpenClaw
 
 Keep `oriso-alerts-slack` as the Slack channel. Confirm the first delivered

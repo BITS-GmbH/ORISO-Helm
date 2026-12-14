@@ -35,6 +35,7 @@ global:
     deploymentEnvironment: "production"
     appMetrics: false
     externalIngressNginxNamespace: ""
+    externalTraefikNamespace: ""
     dbMetrics: false
     webVitals:
       enabled: false

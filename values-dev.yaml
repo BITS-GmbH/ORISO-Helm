@@ -61,6 +61,9 @@ global:
     # --enable-metrics=true (live change, verified 2026-11-06); on a cluster whose
     # controller has metrics off the target just stays down.
     externalIngressNginxNamespace: "ingress-nginx"
+    # Cluster-wide Traefik (Helm#667, serves Dev since 2026-12-11) runs with
+    # --metrics.prometheus.entrypoint=metrics on :9100; the collector scrapes it.
+    externalTraefikNamespace: "traefik"
     externalCertManagerNamespace: "cert-manager"
     dbMetrics: true
     webVitals:
