@@ -338,6 +338,19 @@ userService:
   # tenant (2), for the live call test. Keep it empty on every other environment.
   calendarGroups:
     matrixIdentityTenants: "2"
+  # UserService#1880 (ADR-042): live on Dev since 12 Dec 2026. Both Secrets exist
+  # outside Helm (runbooks/personal-reminder-claims.md,
+  # runbooks/appointment-encryption-master-key.md). One-way: once rows are sealed,
+  # never switch encryption off again.
+  personalReminders:
+    opaqueClaims: true
+    existingSecret:
+      name: userservice-reminder-hmac
+  appointmentEncryption:
+    enabled: true
+    readersReady: true
+    existingSecret:
+      name: userservice-appointment-key
   # Dev mailbox QA explicitly exercises all seven App mail languages. This is
   # not human language approval and must not be copied to production values.
   emailAllowUnreviewedLocales: true
