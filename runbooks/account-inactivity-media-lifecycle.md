@@ -180,9 +180,11 @@ or `values-prod.yaml`), the overlay carries the pinned reference and overrides
 any `livekit.image` in the operator's own `values.yaml`. Live Dev's
 `helm deploy.txt` and the SigNoz rollout in `runbooks/signoz-dev.md` load no
 overlay, only the hand-kept `values.yaml`. There, set `livekit.image` in that
-`values.yaml` to the pinned reference above (or delete the line so the chart
-default applies) before upgrading. Otherwise the upgrade stops before touching
-the cluster with `livekit.image must be pinned by digest`.
+`values.yaml` to the pinned reference above before upgrading, then check with
+`helm upgrade ... --dry-run=server`. Otherwise the upgrade stops before touching
+the cluster with `livekit.image must be pinned by digest`. Deleting the line is
+not an alternative: the chart ships no root `values.yaml`, so the render then
+stops with `livekit.image must be set`.
 
 **SigNoz preflight.** `scripts/check_helm_workload_images.py` compares kept
 images by exact string, so it reports `Deployment/livekit` as changed for any

@@ -74,7 +74,8 @@ VARIABLE = re.compile(r"\$\{?([A-Za-z0-9_]+)")
 FENCE = re.compile(r"^([ \t]*)(`{3,}|~{3,})([^\n]*)\n(.*?)^[ \t]*\2[ \t]*$", re.S | re.M)
 # A prose mention of the key name carries no value.
 PROSE_MENTION = f"`{KEY}`"
-SKIPPED_DIRS = {".git", "tests", "__pycache__", "node_modules"}
+# .worktrees holds nested git worktrees (other checkouts), not this tree.
+SKIPPED_DIRS = {".git", ".worktrees", "tests", "__pycache__", "node_modules"}
 
 
 def variables(log_format: str) -> list[str]:

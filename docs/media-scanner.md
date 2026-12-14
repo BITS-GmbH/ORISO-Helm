@@ -183,8 +183,12 @@ Nothing in this chart rolls out on its own. For each environment:
 
 1. Secret `media-scanner-request-secret` exists in the release namespace (see
    "Enabling it").
-2. `helm upgrade` with the environment overlay (`values-dev.yaml` turns the
-   scanner on for Dev only).
+2. Switch the scanner on in the values that deploy actually loads. With the
+   overlays, `values-dev.yaml` turns it on, and Pre-Dev inherits that because
+   `values-pre-dev.yaml` is layered on top of `values-dev.yaml`. Live Dev's
+   `helm deploy.txt` loads no overlay, only the hand-kept `values.yaml`: there,
+   set `mediaScanner.enabled: true` and the request secret (step 2 of
+   "Enabling it") in that file instead of upgrading with `values-dev.yaml`.
 3. `kubectl -n <namespace> get pods -l app=media-scanner`: both containers
    ready. If `content-scanner` restarts with `can't open '/data/config.yaml'`,
    the chart predates ORISO-Helm#672; upgrade it.
