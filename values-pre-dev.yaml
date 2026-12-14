@@ -62,6 +62,9 @@ networkPolicies:
   # access until Pre-Dev clients and policy enforcement are checked separately.
   clickhouseIngress:
     enabled: false
+  # The default-deny requires every store policy, so it stays off here too (#538).
+  namespaceIngress:
+    enabled: false
 
 signoz:
   clickhouse:

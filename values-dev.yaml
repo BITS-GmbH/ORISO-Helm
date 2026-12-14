@@ -100,6 +100,12 @@ networkPolicies:
     enabled: true
     # Dev uses the cluster-wide controller, not the bundled one.
     externalNginxNamespace: ingress-nginx
+  # Default-deny for the namespace (#538), on top of the policies above. Checked
+  # 2026-11-26: traffic from outside the cluster reaches Dev pods through the
+  # ingress-nginx namespace, except LiveKit, which takes it directly on the node
+  # (hostNetwork); host backups and deploys use kubectl exec.
+  namespaceIngress:
+    enabled: true
 
 signoz:
   enabled: true

@@ -76,7 +76,8 @@ def render_fails(*args):
 
 
 def peers(policy):
-    return [peer for rule in policy["spec"]["ingress"] for peer in rule.get("from", [])]
+    rules = policy["spec"].get("ingress") or []
+    return [peer for rule in rules for peer in rule.get("from", [])]
 
 
 def assert_off_by_default():
