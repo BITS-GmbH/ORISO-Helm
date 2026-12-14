@@ -10,6 +10,8 @@ metadata:
 data:
   allow-snippet-annotations: "true"
   annotations-risk-level: "Critical"
+  # A controller-level snippet stays active when snippet annotations are disabled.
+  server-snippet: {{ include "oriso.nginx.synapsePublicPaths" . | quote }}
   {{- if eq (include "oriso.ingress.standardRoutePolicies" .) "true" }}
   global-allowed-response-headers: "Permissions-Policy"
   limit-req-status-code: "429"

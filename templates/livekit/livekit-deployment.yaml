@@ -77,11 +77,8 @@ spec:
       terminationGracePeriodSeconds: {{ $terminationGrace }}
       containers:
         - name: livekit
-          {{- with .Values.livekit.resources }}
-          resources:
-            {{- toYaml . | nindent 12 }}
-          {{- end }}
-          image: {{ include "oriso.immutableImage" (list "livekit.image" .Values.livekit.image) | quote }}
+          resources: {{- include "oriso.resources" (dict "root" $ "name" "livekit" "values" .Values.livekit.resources) | nindent 12 }}
+          image: {{ include "oriso.digestPinnedImage" (list "livekit.image" .Values.livekit.image) | quote }}
           imagePullPolicy: {{ include "oriso.imagePullPolicy" . | quote }}
           args:
             - --config

@@ -90,6 +90,6 @@ python3 tests/test_migrate_keycloak_human_role_groups.py -v
 ORISO_REQUIRE_KEYCLOAK_DOCKER=1 python3 tests/keycloak_human_role_groups_migration_test.py -v
 ```
 
-The first suite injects external API failures (ignored join, lost DELETE response) and unsafe mappings. The second suite verifies actual Keycloak 26.6.3 behavior on a digest-pinned isolated container: fresh/existing/twice, exact combined-role groups, protected variants, inherited overgrant rejection, unknown users, and unchanged technical accounts. The fixture removes the container it launches.
+The first suite injects external API failures (ignored join, lost DELETE response) and unsafe mappings. The second suite verifies actual Keycloak 26.8.2-3 behavior on a digest-pinned isolated container: fresh/existing/twice, exact combined-role groups, protected variants, inherited overgrant rejection, unknown users, and unchanged technical accounts. The fixture removes the container it launches.
 
 Still required before production enforcement: reviewed actual human inventory, new-account group creation in UserService, accepted protected-admin provisioning/pending-cleanup ownership, fresh policy reconciliation, real actor-token permissions for each ordinary combined kind, and Dev browser acceptance. Migration membership by an operator does not grant an account-create actor permission to join that group. Protected variants remain under the protected parent; the separate native policy owner must retain its denial cascade.

@@ -46,9 +46,13 @@ def run_stamp(name, *, prefix=None):
         return None
 
 
-def select_keep(runs, daily, weekly):
+def select_keep(runs, daily, weekly, max_age_days=None, now=None):
     """Return the run names to keep: the newest run of each of the latest `daily` days plus the
-    newest run of each of the latest `weekly` ISO weeks. `runs` is a list of (name, datetime)."""
+    newest run of each of the latest `weekly` ISO weeks. `runs` is a list of (name, datetime).
+    With `max_age_days`, no run older than that is kept at all (ADR-042: database backups 30 days)."""
+    if max_age_days is not None:
+        cutoff = (now or datetime.now(timezone.utc)) - timedelta(days=max_age_days)
+        runs = [run for run in runs if run[1] >= cutoff]
     ordered = sorted(runs, key=lambda run: run[1], reverse=True)
     days, weeks = {}, {}
     for name, when in ordered:
@@ -80,9 +84,26 @@ def load_config(path):
     retention.setdefault("weekly", 12)
     retention.setdefault("maxAgeHours", 36)
     retention.setdefault("localKeepDays", 14)
-    if min(retention["daily"], retention["weekly"], retention["maxAgeHours"]) < 1:
-        raise OffsiteError("Retention values must be positive")
+    validate_retention(retention, min_weekly=1)
+    for source in config["sources"]:
+        # A source may narrow the ladder, e.g. MariaDB: 30 days and no weekly runs (ADR-042).
+        validate_retention(source_retention(config, source), min_weekly=0)
     return config
+
+
+def source_retention(config, source):
+    return {**config["retention"], **source.get("retention", {})}
+
+
+def validate_retention(retention, min_weekly):
+    if min(retention["daily"], retention["maxAgeHours"]) < 1:
+        raise OffsiteError("Retention values must be positive")
+    if retention["weekly"] < min_weekly:
+        raise OffsiteError(f"retention.weekly must be at least {min_weekly}")
+    max_age = retention.get("maxAgeDays")
+    if max_age is not None and (
+            isinstance(max_age, bool) or not isinstance(max_age, int) or max_age < retention["daily"]):
+        raise OffsiteError("retention.maxAgeDays must be a whole number of at least the daily runs")
 
 
 class Sftp:
@@ -191,12 +212,16 @@ def upload_run(sftp, base, prefix, run, files):
     sftp.batch([f"rename {partial} {final}"])
 
 
-def prune_remote(sftp, base, prefix, retention, deletions_left):
+def runs_to_keep(runs, retention, now):
+    return select_keep(runs, retention["daily"], retention["weekly"], retention.get("maxAgeDays"), now)
+
+
+def prune_remote(sftp, base, prefix, retention, deletions_left, now=None):
     names = sftp.names(f"{base}/{prefix}")
     runs = [(n, w) for n in (names or []) if (w := run_stamp(n, prefix=prefix))]
     if not runs:
         return 0
-    keep = select_keep(runs, retention["daily"], retention["weekly"])
+    keep = runs_to_keep(runs, retention, now)
     doomed = [n for n, _ in sorted(runs, key=lambda r: r[1]) if n not in keep]
     if len(doomed) > deletions_left:
         raise OffsiteError(f"Refusing to delete {len(doomed)} runs of {prefix} at once")
@@ -218,21 +243,22 @@ def prune_local(source, protected, keep_days, now):
 
 def push(config, sftp, now=None):
     now = now or datetime.now(timezone.utc)
-    box, retention = config["storageBox"], config["retention"]
+    box = config["storageBox"]
     base, report, failures = box["remoteBase"].rstrip("/"), {}, []
     deletions = MAX_DELETIONS_PER_RUN
     for source in config["sources"]:
         prefix = source["prefix"]
+        retention = source_retention(config, source)
         try:
             remote = set(sftp.names(f"{base}/{prefix}") or [])
             local = local_runs(source)
             names = remote | {run.name for run, _ in local}
             candidates = [(n, w) for n in names if (w := run_stamp(n, prefix=prefix))]
-            ladder = select_keep(candidates, retention["daily"], retention["weekly"])
+            keep = runs_to_keep(candidates, retention, now)
             uploaded, rejected = 0, False
             verified_archive_at = None
             for run, files in local:
-                if run.name in ladder and run.name not in remote:
+                if run.name in keep and run.name not in remote:
                     try:
                         upload_run(sftp, base, prefix, run, files)
                     except OffsiteError as error:
@@ -246,10 +272,10 @@ def push(config, sftp, now=None):
                     if (archive_at is not None and archive_at <= now
                             and any(path.name.endswith(".age") for path in files)):
                         verified_archive_at = max(verified_archive_at or archive_at, archive_at)
-            pruned = prune_remote(sftp, base, prefix, retention, deletions)
+            pruned = prune_remote(sftp, base, prefix, retention, deletions, now)
             deletions -= pruned
             # Only a run the ladder wants but the box does not hold yet is protected from local clean-up.
-            local_removed = prune_local(source, ladder - remote, retention["localKeepDays"], now)
+            local_removed = prune_local(source, keep - remote, retention["localKeepDays"], now)
             if rejected:
                 # Leave the store out so its receipt is carried, never read as a clean copy.
                 continue

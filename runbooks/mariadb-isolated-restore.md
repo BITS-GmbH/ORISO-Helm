@@ -47,6 +47,45 @@ done
 
 The first loop checks the complete ciphertext and the gzip stream for every schema before the second loop can change the instance. Discard the disposable instance after an import failure and start the next attempt with an empty one.
 
+## Restore into a live environment: appointment data (ADR-042)
+
+This applies when a dump is restored into an environment that UserService serves again, not to
+the isolated verification above. A backup can still hold appointment rows that the UserService
+retention job (OpenResilienceInitiative/ORISO-UserService#1880) has deleted since.
+
+1. Determine whether the backup contains encrypted appointment data. For encrypted backups,
+   restore the appointment encryption master key Secret before UserService starts
+   ([appointment-encryption-master-key.md](appointment-encryption-master-key.md)): same name,
+   same `master-key` and `master-key-id` as when the dump was written. Backups taken
+   during master-key rotation may need both key pairs: follow the mixed-ID restore
+   instructions in that runbook and check stored IDs after import, before starting UserService.
+   A confirmed unencrypted backup from an installation that never enabled appointment
+   encryption does not require an appointment key Secret or a key-ID check. Do not
+   discard an existing installation's keys or disable encryption to bypass a restore failure.
+   If the backup's encryption state is unknown, stop and establish it before startup.
+2. Keep UserService scaled to 0 while the schemas are imported. Close ingress and block
+   internal application traffic to UserService for the entire restore, on both the dry-run
+   and already-accepted-counts paths. Keep that isolation even when the pod becomes Ready;
+   opening ingress is not the only way applications can reach the Service. Restore access
+   only after the final acceptance gate in step 5.
+3. Check `userService.appointmentRetention.dryRun` for the environment. While it is `true` (the
+   chart default until the Dev dry run is accepted), the start-up run only counts and deletes
+   nothing: past rows from the dump stay readable. If accepted counts are missing, keep
+   ingress closed and block all other application traffic to UserService, keep `dryRun: true`,
+   and start one UserService replica to obtain the start-up per-table counts. Record the
+   `Appointment retention (start-up)` log marked `dry run`, then scale UserService back to 0.
+   Obtain approval of those counts and enable real retention in the persistent environment
+   values before proceeding. Do not switch dry run off merely to complete a restore.
+   If acceptance is pending, leave UserService at 0 and traffic blocked. If counts were
+   already accepted, proceed with the approved non-dry-run configuration.
+4. Start UserService. Its start-up run of the appointment retention deletes the rows that are past
+   their period **before** the pod reports ready, so no request sees them. Every replica runs it
+   before it reports ready, so no scaling down is needed.
+5. Check the UserService log for one line `Appointment retention (start-up): … per table {…}`.
+   It names counts only and must not say `dry run`. This check applies to the final
+   deletion-enabled startup, not the preliminary dry-run review. Restore traffic only
+   after retention has completed, readiness passes and the restore checks are accepted.
+
 ## Record acceptance
 
 - Record the backup run, writer receipt SHA-256, ciphertext checksums, MariaDB version, start and finish times, and expected and restored schema inventories.

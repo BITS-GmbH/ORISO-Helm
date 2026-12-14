@@ -1,0 +1,19 @@
+# Defaults for this subchart; override under `online-counseling-mongodb:` in
+# your values file. Overrides deep-merge: setting only limits.memory keeps the
+# requests. Sizing basis: oriso.resourceDefaults in templates/_helpers.tpl (Helm #701).
+
+# MongoDB. Dev p99 426 MiB / 237m, peak 464 MiB / 1.05 cores. No CPU limit
+# (database); the WiredTiger cache sizes itself from the memory limit.
+resources:
+  requests: {cpu: 240m, memory: 448Mi}
+  limits: {memory: 1Gi}
+
+# add-keyfile init container (copies the replica key once).
+initResources:
+  requests: {cpu: 10m, memory: 16Mi}
+  limits: {cpu: 500m, memory: 64Mi}
+
+# create-mongo-users Job and its wait-for-mongo-ready init (mongosh, Node.js).
+jobResources:
+  requests: {cpu: 25m, memory: 128Mi}
+  limits: {cpu: 500m, memory: 384Mi}

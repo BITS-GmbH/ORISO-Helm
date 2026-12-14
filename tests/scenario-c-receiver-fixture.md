@@ -1,6 +1,6 @@
 # Real five-actor receiver matrix
 
-`scenario_c_receiver_fixture.py` prepares exactly five synthetic actor clients in a disposable, digest-pinned Keycloak 26.6.3 container. It supplies `identityModel: FIVE_ACTORS`, actual service-account subjects, exact realm-role unions, receiver audiences, and native signed fault tokens to the receiving services' `RealTaskTokenAuthorizationIT`.
+`scenario_c_receiver_fixture.py` prepares exactly five synthetic actor clients in a disposable, digest-pinned Keycloak 26.8.2-3 container. It supplies `identityModel: FIVE_ACTORS`, actual service-account subjects, exact realm-role unions, receiver audiences, and native signed fault tokens to the receiving services' `RealTaskTokenAuthorizationIT`.
 
 It imports no old fourteen-client registry, chart reconciler, account provider or production realm. This proves the selected grouped receiving contract at normal resource-server JWT and HTTP boundaries. It does not prove Helm native-policy import, account creation/recovery, SMTP field restrictions, deployment or Dev acceptance.
 

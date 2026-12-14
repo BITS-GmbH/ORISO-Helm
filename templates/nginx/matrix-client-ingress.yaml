@@ -19,6 +19,7 @@ metadata:
     # failed with status code 401" and no component logged a denial, because
     # none of them had denied anything.
     nginx.ingress.kubernetes.io/server-snippet: |
+      {{ include "oriso.nginx.synapsePublicPaths" . }}
       location = /.well-known/matrix/server {
         default_type application/json;
         add_header Access-Control-Allow-Origin *;
@@ -44,7 +45,8 @@ spec:
             name: matrix-synapse
             port:
               number: 8008
-        path: /_synapse
+        # Synapse's admin API is for in-cluster callers and operators; only the client paths are public.
+        path: /_synapse/client
         pathType: Prefix
       {{- if $viaSynapse }}
       - backend:

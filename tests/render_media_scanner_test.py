@@ -139,6 +139,33 @@ def assert_clamav_runs_unprivileged(deployment: dict) -> None:
     assert not clamav.get("volumeMounts"), (
         "clamav must not mount volumes over the image's baked-in signature DB"
     )
+    # /init-unprivileged keeps the container alive after clamd dies; without
+    # a liveness probe nothing restarts it and every download stays blocked.
+    port = clamav["ports"][0]["containerPort"]
+    for probe in ("startupProbe", "livenessProbe"):
+        assert clamav.get(probe, {}).get("tcpSocket", {}).get("port") == port, (
+            "clamav needs a %s on its clamd port" % probe
+        )
+    startup = clamav["startupProbe"]
+    # Time of the last allowed failure: the first probe runs after the initial
+    # delay, so N failures span initialDelay + period * (N - 1) seconds.
+    last_failure = startup.get("initialDelaySeconds", 0) + startup.get("periodSeconds", 10) * (
+        startup.get("failureThreshold", 3) - 1)
+    assert last_failure >= 240, (
+        "the clamav startup probe must allow the signature load (minutes)"
+    )
+
+
+def assert_scanner_entrypoint_replaced(deployment: dict) -> None:
+    # The pinned image's ENTRYPOINT ends in `-c /data/config.yaml`; `args`
+    # alone append a second `-c`, argparse opens the missing /data file and the
+    # scanner never starts (ORISO-Helm#672). The command must replace it.
+    containers = deployment["spec"]["template"]["spec"]["containers"]
+    scanner = next(container for container in containers if container["name"] == "content-scanner")
+    assert scanner.get("command") == ["python", "-m", "matrix_content_scanner.mcs"], (
+        "content-scanner must replace the image entrypoint, or it reads /data/config.yaml"
+    )
+    assert scanner["args"] == ["-c", "/config/config.yaml"]
 
 
 def assert_secrets_by_reference(documents: list[dict], deployment: dict) -> None:
@@ -156,6 +183,7 @@ def assert_clamav_only(chart: str) -> None:
     deployment = get(documents, "Deployment", "media-scanner")
     assert_images_pinned(deployment)
     assert_clamav_runs_unprivileged(deployment)
+    assert_scanner_entrypoint_replaced(deployment)
     assert_secrets_by_reference(documents, deployment)
 
     config_map = get(documents, "ConfigMap", "media-scanner-config")

@@ -6,6 +6,11 @@
 {{- end -}}
 {{- end -}}
 
+{{- /* nginx routes on the normalized path but proxies the original one, so check the original too. */ -}}
+{{- define "oriso.nginx.synapsePublicPaths" -}}
+if ($request_uri ~* "^/+_synapse/(?!client(/|\?|$))") { return 404; }
+{{- end -}}
+
 {{- define "oriso.nginx.checkRenderedSnippetPolicy" -}}
 {{- /* Keep this inventory in sync with the render check for snippet-producing templates. */ -}}
 {{- $templates := list

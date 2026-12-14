@@ -97,6 +97,5 @@ spec:
               mountPath: /hostfs/sys
               readOnly: true
           {{- include "oriso.signozCollector.probes" . | nindent 10 }}
-          resources:
-            {{- toYaml (get $c "resources" | default dict) | nindent 12 }}
+          resources: {{- include "oriso.resources" (dict "root" $ "name" "k8sInfraAgent" "values" (get $c "resources")) | nindent 12 }}
 {{- end -}}

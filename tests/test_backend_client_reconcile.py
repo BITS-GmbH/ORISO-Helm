@@ -36,7 +36,7 @@ class ReconcileClientsTest(unittest.TestCase):
         self.scope_maps = {}
         self.groups = {}
         self.client_scopes = {}
-        self.realm_scopes = []
+        self.realm_scopes = [{'id': 'admin-api-uuid', 'name': 'kc-admin-api', 'protocol': 'openid-connect'}]
         self.fail_delete_path = None
         self.fail_mapping = False
         self.ignore_app_update = False
@@ -226,6 +226,15 @@ class ReconcileClientsTest(unittest.TestCase):
         self.assertNotIn('app-uuid', self.client_scopes)
         updates = [path for method, path, _ in self.events if method == 'PUT' and path.endswith('/admin-api-uuid')]
         self.assertEqual(updates, ['/admin/realms/online-beratung/clients/smtp-sync/default-client-scopes/admin-api-uuid'])
+
+    def test_missing_admin_api_scope_stops_before_mutating_clients(self):
+        self.realm_scopes = []
+
+        result = self.run_helper(PREPARE_ONLY='true')
+
+        self.assertEqual(result.returncode, 2)
+        self.assertIn('realm has no kc-admin-api client scope', result.stderr)
+        self.assertEqual(self.mutations(), [])
 
     def test_ambiguous_admin_api_scope_stops_before_mutating_clients(self):
         self.realm_scopes = [
@@ -450,8 +459,9 @@ class ReconcileClientsTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         for client in ('backend-technical', 'backend-admin'):
             self.assertEqual(self.groups['sa-' + client], [])
+            admin_api = self.realm_scopes if client == 'backend-admin' else []
             self.assertEqual(self.client_scopes[client], {
-                'default-client-scopes': [{'id': 'roles', 'name': 'roles'}],
+                'default-client-scopes': [{'id': 'roles', 'name': 'roles'}] + admin_api,
                 'optional-client-scopes': [],
             })
 

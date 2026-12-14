@@ -1,4 +1,10 @@
 {{- $scenarioEnabled := dig "taskIdentities" "enabled" false .Values.global.keycloak -}}
+{{- $appointmentEncryption := .Values.userService.appointmentEncryption | default dict -}}
+{{- $encryptionEnabled := eq (toString $appointmentEncryption.enabled) "true" -}}
+{{- $readersReady := eq (toString $appointmentEncryption.readersReady) "true" -}}
+{{- if and $readersReady (not $encryptionEnabled) -}}
+{{- fail "userService.appointmentEncryption.readersReady requires appointment encryption to be enabled" -}}
+{{- end -}}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -11,12 +17,17 @@ spec:
     matchLabels:
       app: userservice
   strategy:
+    {{- if and $encryptionEnabled (not $readersReady) }}
+    # A previous unkeyed replica cannot read the first encrypted appointment.
+    type: Recreate
+    {{- else }}
     type: RollingUpdate
     # One replica on Dev: never take the running pod away before its
     # replacement answers (a call start during a rollout got HTTP 503).
     rollingUpdate:
       maxSurge: 1
       maxUnavailable: 0
+    {{- end }}
   template:
     metadata:
       labels:
@@ -53,6 +64,17 @@ spec:
           image: {{ include "oriso.immutableImage" (list "userService.image" .Values.userService.image) | quote }}
           imagePullPolicy: {{ include "oriso.imagePullPolicy" . | quote }}
           env:
+            {{- with (.Values.userService.jvm | default dict) }}
+            {{- with .toolOptions }}
+            # -Xmx here takes precedence over the image's -XX:MaxRAMPercentage=75.
+            - name: JAVA_TOOL_OPTIONS
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with .mallocArenaMax }}
+            - name: MALLOC_ARENA_MAX
+              value: {{ . | quote }}
+            {{- end }}
+            {{- end }}
             - name: MATRIX_GROUP_POLICY_ENABLED
               valueFrom:
                 configMapKeyRef:
@@ -390,11 +412,77 @@ spec:
                 secretKeyRef:
                   key: STATISTICS_MESSAGE_COUNT_HMAC_SECRET
                   name: userservice-secret
+            {{- $reminder := .Values.userService.personalReminders | default dict }}
+            {{- $reminderSecret := $reminder.existingSecret | default dict }}
+            {{- $opaqueSetting := toString (dig "opaqueClaims" false $reminder) }}
+            {{- if not (has $opaqueSetting (list "true" "false")) }}
+            {{- fail "userService.personalReminders.opaqueClaims must be true or false" }}
+            {{- end }}
+            {{- $opaqueClaims := eq $opaqueSetting "true" }}
+            {{- if and $opaqueClaims (empty $reminderSecret.name) }}
+            {{- fail "userService.personalReminders.existingSecret.name is required for opaque claims" }}
+            {{- end }}
+            {{- if has ($reminderSecret.name | default "") (list "userservice-secret" "keycloak-backend-client-secrets" "keycloak-secret-env") }}
+            {{- fail "userService.personalReminders.existingSecret.name is chart-owned; pin the key in an independent Secret" }}
+            {{- end }}
+            - name: PERSONAL_REMINDER_OPAQUE_CLAIMS_ENABLED
+              value: {{ $opaqueClaims | toString | quote }}
+            {{- with $reminderSecret.name }}
+            - name: PERSONAL_REMINDER_HMAC_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: {{ . | quote }}
+                  key: {{ $reminderSecret.key | default "hmac-key" | quote }}
+            {{- end }}
             - name: MATRIXRTC_CALL_POLICY_HMAC_SECRET
               valueFrom:
                 secretKeyRef:
                   key: MATRIXRTC_CALL_POLICY_HMAC_SECRET
                   name: userservice-secret
+            - name: APPOINTMENT_RETENTION_DRY_RUN
+              value: {{ dig "appointmentRetention" "dryRun" true .Values.userService | toString | quote }}
+            {{- $appointmentKeyRef := $appointmentEncryption.existingSecret | default dict }}
+            {{- if $encryptionEnabled }}
+            {{- $appointmentKeySecret := required "userService.appointmentEncryption.existingSecret.name must name the per-environment master key Secret (runbooks/appointment-encryption-master-key.md)" $appointmentKeyRef.name }}
+            {{- if has $appointmentKeySecret (list "userservice-secret" "keycloak-backend-client-secrets" "keycloak-secret-env") }}
+            {{- fail (printf "userService.appointmentEncryption.existingSecret.name %q is chart-owned; create a dedicated Secret outside Helm (runbooks/appointment-encryption-master-key.md)" $appointmentKeySecret) }}
+            {{- end }}
+            {{- if not $opaqueClaims }}
+            {{- fail "enable userService.personalReminders.opaqueClaims after the compatible rollout before enabling appointment encryption" }}
+            {{- end }}
+            - name: APPOINTMENT_ENCRYPTION_ENABLED
+              value: "true"
+            - name: APPOINTMENT_ENCRYPTION_MASTER_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $appointmentKeySecret | quote }}
+                  key: {{ $appointmentKeyRef.masterKeyKey | default "master-key" | quote }}
+            - name: APPOINTMENT_ENCRYPTION_MASTER_KEY_ID
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $appointmentKeySecret | quote }}
+                  key: {{ $appointmentKeyRef.masterKeyIdKey | default "master-key-id" | quote }}
+            # Only during a master key change (runbook "Rotation"): absent keys leave it unset.
+            - name: APPOINTMENT_ENCRYPTION_PREVIOUS_MASTER_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $appointmentKeySecret | quote }}
+                  key: {{ $appointmentKeyRef.previousMasterKeyKey | default "previous-master-key" | quote }}
+                  optional: true
+            - name: APPOINTMENT_ENCRYPTION_PREVIOUS_MASTER_KEY_ID
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $appointmentKeySecret | quote }}
+                  key: {{ $appointmentKeyRef.previousMasterKeyIdKey | default "previous-master-key-id" | quote }}
+                  optional: true
+            - name: APPOINTMENT_ENCRYPTION_ROTATION_PERIOD
+              value: {{ $appointmentEncryption.rotationPeriod | default "P365D" | quote }}
+            - name: APPOINTMENT_ENCRYPTION_ROTATE_BEFORE
+              value: {{ $appointmentEncryption.rotateBefore | default "" | quote }}
+            {{- else }}
+            - name: APPOINTMENT_ENCRYPTION_ENABLED
+              value: "false"
+            {{- end }}
             - name: SPRING_DATASOURCE_PASSWORD
               valueFrom:
                 secretKeyRef:
@@ -698,10 +786,20 @@ spec:
                 configMapKeyRef:
                   key: EVENT_NOTIFICATION_RETENTION_ABSOLUTE_DAYS
                   name: userservice-configmap-env
+            - name: CASE_HANDOVER_RETENTION_DAYS
+              valueFrom:
+                configMapKeyRef:
+                  key: CASE_HANDOVER_RETENTION_DAYS
+                  name: userservice-configmap-env
             - name: GROUP_APPOINTMENT_MAIL_ENABLED
               valueFrom:
                 configMapKeyRef:
                   key: GROUP_APPOINTMENT_MAIL_ENABLED
+                  name: userservice-configmap-env
+            - name: ERSTANTWORT_JOURNEYFIRSTREPLY_ENABLED
+              valueFrom:
+                configMapKeyRef:
+                  key: ERSTANTWORT_JOURNEYFIRSTREPLY_ENABLED
                   name: userservice-configmap-env
             - name: CALENDAR_GROUPS_MATRIX_IDENTITY_TENANTS
               valueFrom:
@@ -760,7 +858,7 @@ spec:
             periodSeconds: 10
             timeoutSeconds: 3
             failureThreshold: 3
-          resources: {{- toYaml (.Values.userService.resources | default dict) | nindent 12 }}
+          resources: {{- include "oriso.resources" (dict "root" $ "name" "userservice" "values" .Values.userService.resources) | nindent 12 }}
           securityContext:
             {{- include "oriso.containerSecurityContext" (dict) | nindent 12 }}
           volumeMounts:

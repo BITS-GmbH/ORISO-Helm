@@ -15,6 +15,8 @@ data:
   SPRING_LIQUIBASE_CHANGE_LOG: {{ $liquibaseChangeLog | quote }}
   SPRING_LIQUIBASE_CHANGELOG: {{ $liquibaseChangeLog | quote }}
   SPRING_LIQUIBASE_CONTEXTS: {{ default "seed" .Values.consultingTypeService.liquibaseContexts | quote }}
+  # #703: unset, the image falls back to its "local" profile (debug, SQL on stdout).
+  SPRING_PROFILES_ACTIVE: {{ default "prod" .Values.consultingTypeService.springProfilesActive | quote }}
   # Frontend#1979: per-environment release toggles layered over the stored ones
   # (`key=true,key2=false`). Empty keeps whatever MongoDB holds.
   RELEASE_TOGGLE_OVERRIDES: {{ default "" .Values.consultingTypeService.releaseToggleOverrides | quote }}

@@ -65,6 +65,8 @@ def main():
         passwords = docs[("Secret", "oriso-db-monitoring")]["data"]
         for key in ("mariadb-password", "mongodb-password", "rabbitmq-password"):
             assert passwords.pop(key)
+        # Helm#706: the SigNoz session key is generated per offline render too.
+        assert docs[("Secret", "oriso-signoz-session")]["data"].pop("jwt-secret")
     assert all(selected[key] == value for key, value in baseline.items()), "Existing chart objects changed"
     assert_identity(selected, PRIVATE, COMMON_DEPLOYMENTS, [rule("", "services/proxy", "create", ["http:caritas-signoz:8080"])])
     assert_identity(

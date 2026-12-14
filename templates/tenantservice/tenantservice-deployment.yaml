@@ -241,13 +241,7 @@ spec:
               configMapKeyRef:
                 key: MANAGEMENT_ENDPOINT_HEALTH_SHOW_COMPONENTS
                 name: tenantservice-configmap-env
-        resources:
-          requests:
-            memory: "512Mi"
-            cpu: "250m"
-          limits:
-            memory: "1Gi"
-            cpu: "1000m"
+        resources: {{- include "oriso.resources" (dict "root" $ "name" "tenantservice" "values" .Values.tenantService.resources) | nindent 10 }}
         livenessProbe:
           httpGet:
             path: /actuator/health/liveness

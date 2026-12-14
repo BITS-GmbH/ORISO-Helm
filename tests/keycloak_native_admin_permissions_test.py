@@ -160,6 +160,7 @@ class Keycloak:
                 "standardFlowEnabled": False, "directAccessGrantsEnabled": False, "enabled": True})
             self.admin("PUT", "/users/" + self.service_account(client_id) + "/groups/"
                        + self.group_id("/protected-admins/technical-identities"))
+            shared.grant_admin_api_scope(self.admin, self.client_uuid(client_id))
         # backend-admin mirrors dev today: realm-management manage-users, view-users, query-users, view-realm,
         # query-clients (ORISO-UserService#1601).
         management = self.client_uuid("realm-management")

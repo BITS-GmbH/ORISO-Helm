@@ -12,3 +12,5 @@ data:
   VITE_OBSERVABILITY_ENABLED: {{ ne (include "oriso.webVitalsUrl" .) "" | toString | quote }}
   VITE_OTEL_METRICS_URL: {{ include "oriso.webVitalsUrl" . | quote }}
   VITE_OTEL_EXPORT_INTERVAL_MS: {{ include "oriso.webVitalsIntervalMillis" . | quote }}
+  # Reisen editor in Funktionszugriff (ADR-036 part E, ORISO-Admin#1737); only "true" opens it.
+  VITE_JOURNEYS_ENABLED: {{ ternary "true" "false" (eq (toString (dig "journeysEnabled" false (.Values.admin | default dict))) "true") | quote }}

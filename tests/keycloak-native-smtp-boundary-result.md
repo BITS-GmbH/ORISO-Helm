@@ -6,7 +6,7 @@ The current SMTP control token has `realm-management/manage-realm`. The actual K
 
 ## Receiver evidence
 
-These are real client-credentials tokens and HTTP calls against the pinned Keycloak26.6.3 container. Every method creates fresh test realms; the fixture removes its realms and container. SMTP control has exactly one realm-management role, `manage-realm`. The mail fixture has only an application delivery role and no native administration.
+These are real client-credentials tokens and HTTP calls against the pinned Keycloak 26.6.3 container (recorded result; the suite now runs on 26.8.2-3, where the probe clients carry the `kc-admin-api` scope, Helm#613). Every method creates fresh test realms; the fixture removes its realms and container. SMTP control has exactly one realm-management role, `manage-realm`. The mail fixture has only an application delivery role and no native administration.
 
 | Test method | Actual receiver result | Fit for the SMTP-only requirement |
 |---|---|---|

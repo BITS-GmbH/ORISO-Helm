@@ -110,7 +110,7 @@ def check_fresh_realm(docs):
     for flag in ("standardFlowEnabled", "implicitFlowEnabled", "directAccessGrantsEnabled", "fullScopeAllowed"):
         assert client[flag] is False, flag
     assert "secret" not in client, "the secret comes from the reconcile Job, never from the realm file"
-    assert client["defaultClientScopes"] == ["roles"] and client["optionalClientScopes"] == []
+    assert client["defaultClientScopes"] == ["roles", "kc-admin-api"] and client["optionalClientScopes"] == []
     account = next(u for u in realm["users"] if u.get("serviceAccountClientId") == "smtp-sync")
     assert account["realmRoles"] == []
     # Native Keycloak needs manage-realm to change SMTP settings; nothing more.

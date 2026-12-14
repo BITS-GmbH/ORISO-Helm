@@ -33,8 +33,12 @@ every namespace when a cluster-wide replica still exists.
 The Dev controller's namespace and publish Service are managed outside this
 application release. Use its operator process for the ConfigMap change and
 the live inventory. Preserve the existing HTTP/2 setting, path-only access
-logs, allowed response headers and HTTP 429 setting. Verify the documented
-route contracts and HSTS after the reload.
+logs, allowed response headers and HTTP 429 setting. Before
+`matrix.routeServerDiscoveryViaSynapse` is enabled, copy the bundled
+controller's `server-snippet` value (the `/_synapse` path check) into this
+ConfigMap: the Matrix ingress stops carrying it at that point. Verify the documented
+route contracts and HSTS after the reload. The settings applied on Dev are
+recorded in [runbooks/dev-ingress-controller.md](../runbooks/dev-ingress-controller.md).
 
 For a rollback that restores legacy routes, first restore the legacy
 controller policy and verify the reload. Then restore the previous routes.

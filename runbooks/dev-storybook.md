@@ -1,8 +1,9 @@
 # Dev Storybook
 
-The Frontend and Admin workflows publish the current `dev` component
-documentation as `ghcr.io/openresilienceinitiative/oriso-storybook:dev`. This
-chart serves the frontend and admin Storybook workloads at
+The Frontend workflow publishes the current `dev` component documentation as
+`ghcr.io/openresilienceinitiative/oriso-storybook:dev` and the Admin workflow
+as `ghcr.io/openresilienceinitiative/oriso-admin-storybook:dev`. This chart
+serves the frontend and admin Storybook workloads at
 `https://dev.oriso.org/storybook-frontend/` and
 `https://dev.oriso.org/storybook-admin/` when the Dev overlay is applied.
 
@@ -32,6 +33,11 @@ Basic Auth Secret exists, reconcile the existing host and TLS settings, and
 hand off ownership of this one Ingress. Stop the previous deployment process
 from reapplying it. The chart will own the content route and two separate
 trailing-slash redirects.
+
+Dev was adopted on 8 Dec 2026 (Helm #536): the Deployments, Services and the
+three Ingresses carry the `caritas` release ownership. The containers are named
+`storybook-frontend` and `storybook-admin`. Image deploy scripts that run
+`kubectl set image` must use those container names.
 
 Install or upgrade the Dev overlay from a checkout of this chart:
 

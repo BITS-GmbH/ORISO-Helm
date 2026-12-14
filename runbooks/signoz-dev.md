@@ -526,6 +526,20 @@ data from the last 5 minutes must appear. If it does not, check the controller
 args (`kubectl -n ingress-nginx get deploy ingress-nginx-controller -o yaml | grep enable-metrics`)
 and the collector log for `ingress-nginx` scrape errors.
 
+## Traefik metrics
+
+Traefik serves Dev since 2026-12-11 ([Helm #667](https://github.com/OpenResilienceInitiative/ORISO-Helm/issues/667));
+it runs in the namespace `traefik`, outside the Helm release.
+`global.observability.externalTraefikNamespace: traefik` (Dev) makes the
+cluster collector scrape its pod IPs on port 9100, the `metrics` entry point
+(`--metrics.prometheus.entrypoint=metrics`). Like the nginx scrape it requires
+`signozCollector.enabled=true`.
+
+After the rollout, in SigNoz open Metrics and search `traefik_entrypoint_requests_total`;
+data from the last 5 minutes must appear. If it does not, check the Traefik args
+(`kubectl -n traefik get deploy traefik -o yaml | grep metrics`) and the
+collector log for `traefik` scrape errors.
+
 ## Forward Dev alerts to Buzz and OpenClaw
 
 Keep `oriso-alerts-slack` as the Slack channel. Confirm the first delivered
@@ -990,6 +1004,20 @@ verify that the active configuration reports `trace_log` on every pod:
 ```bash
 kubectl -n caritas exec "$POD" -c clickhouse -- clickhouse extract-from-config --config-file /etc/clickhouse-server/config.xml --key trace_log.table
 ```
+
+### system.zookeeper_log
+
+Dev also turns `system.zookeeper_log` off
+(`config.d/99-oriso-disable-zookeeper-log.xml`). The bundled ClickHouse operator
+configuration enables it; ClickHouse's own default is off. Measured read-only on
+Dev on 2026-11-26: 3.8 GB active within its 3-day TTL, about 32 M rows a day,
+and no query in the retained `system.query_log` window selects from it. With it,
+the system logs used 12.3 GB of the 10 GiB budget in #519.
+
+The existing table stays on disk and expires through its 3-day TTL, so no drop
+is needed. Confirm the restart and active configuration as for `trace_log`
+above, with `--key zookeeper_log`. To resume it, set the file's contents to
+`<clickhouse/>`.
 
 ## Rollback
 

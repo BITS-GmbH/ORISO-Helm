@@ -53,6 +53,9 @@ spec:
       {{- end }}
       initContainers:
         - name: wait-for-mariadb
+          {{- with .Values.initResources }}
+          resources: {{- toYaml . | nindent 12 }}
+          {{- end }}
           image: busybox:1.36
           imagePullPolicy: {{ include "oriso.imagePullPolicy" . | quote }}
           command: ['sh', '-c', 'until nc -z {{ .Values.dbServer }}.{{ .Release.Namespace }} 3306; do echo waiting for mariadb; sleep 2; done']

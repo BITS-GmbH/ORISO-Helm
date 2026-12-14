@@ -23,10 +23,11 @@ def storybook_resources(docs: list[dict]) -> dict[tuple[str, str], dict]:
 
 
 def without_generated_secrets(docs: list[dict]) -> list[dict]:
-    """oriso-db-monitoring gets random passwords on each offline render."""
+    """oriso-db-monitoring and oriso-signoz-session get random values on each offline render."""
     return [
         {**doc, "data": None}
-        if (doc.get("kind"), doc.get("metadata", {}).get("name")) == ("Secret", "oriso-db-monitoring")
+        if doc.get("kind") == "Secret"
+        and doc.get("metadata", {}).get("name") in ("oriso-db-monitoring", "oriso-signoz-session")
         else doc
         for doc in docs
     ]

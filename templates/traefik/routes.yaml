@@ -1,0 +1,220 @@
+{{- if eq (include "oriso.traefik.enabled" .) "true" }}
+{{- include "oriso.traefik.validate" . }}
+{{- $root := . }}
+{{- $domain := .Values.global.domainName }}
+{{- $callHost := include "oriso.traefik.callHost" . }}
+{{- $gate := fromJsonArray (include "oriso.traefik.gate" .) }}
+{{- $gateEnabled := eq (include "oriso.accountInactivity.accessGateEnabled" .) "true" }}
+{{- $host := printf "Host(`%s`)" $domain }}
+{{- $matrixBody := (.Values.matrix).maxUploadSize | default "10m" }}
+{{- /*
+Each group mirrors one NGINX Ingress (same name with a -traefik suffix).
+Route keys: kind (prefix|exact|regex), path (the nginx path string, which also
+sets the priority), service, port, middlewares, bodyLimit, accessLogs,
+caseInsensitive (for rate-limited and blocked paths, as nginx matched them).
+*/}}
+{{- $groups := list }}
+
+{{- /* main-ingress and account-inactivity-api-ingress */}}
+{{- $mainApi := list }}
+{{- range $path := fromYamlArray (include "oriso.mainApiPaths" .) }}
+{{- $mainApi = append $mainApi (dict "kind" "prefix" "path" $path.path "service" $path.backend.service.name "port" $path.backend.service.port.number "middlewares" (concat (list "traefik-hsts" "traefik-permissions-policy-call-host") $gate)) }}
+{{- end }}
+{{- $main := list }}
+{{- if not $gateEnabled }}
+{{- $main = $mainApi }}
+{{- end }}
+{{- range $item := list (list "/auth" "keycloak") (list "/admin" "admin") (list "/error.400.html" "frontend") (list "/static" "frontend") (list "/public" "frontend") (list "/" "frontend") }}
+{{- $main = append $main (dict "kind" "prefix" "path" (index $item 0) "service" (index $item 1) "port" 8080 "middlewares" (list "traefik-hsts" "traefik-permissions-policy-call-host")) }}
+{{- end }}
+{{- $groups = append $groups (dict "name" "main-ingress" "routes" $main) }}
+{{- if $gateEnabled }}
+{{- $groups = append $groups (dict "name" "account-inactivity-api-ingress" "routes" $mainApi) }}
+{{- end }}
+
+{{- /* matrix-client-ingress: server discovery always comes from Synapse's discovery listener (no static snippet).
+       The rest of /_synapse (admin API and others) is refused at the edge like the nginx guard; /_synapse/client is longer and wins. */}}
+{{- $groups = append $groups (dict "name" "matrix-client-ingress" "routes" (list
+  (dict "kind" "prefix" "path" "/_matrix" "service" "matrix-synapse" "port" 8008 "middlewares" (list "traefik-hsts") "bodyLimit" $matrixBody)
+  (dict "kind" "prefix" "path" "/_synapse/client" "service" "matrix-synapse" "port" 8008 "middlewares" (list "traefik-hsts") "bodyLimit" $matrixBody)
+  (dict "kind" "regex" "path" "/_synapse/" "caseInsensitive" true "service" "matrix-synapse" "port" 8008 "middlewares" (list "traefik-hsts" "traefik-deny-all") "bodyLimit" "0")
+  (dict "kind" "exact" "path" "/.well-known/matrix/server" "service" "matrix-synapse" "port" "discovery" "middlewares" (list "traefik-hsts") "bodyLimit" $matrixBody))) }}
+
+{{- $loginLimit := .Values.matrix.loginRateLimit | default dict }}
+{{- if dig "enabled" true $loginLimit }}
+{{- $groups = append $groups (dict "name" "matrix-login-rate-limit-ingress" "routes" (list
+  (dict "kind" "regex" "path" "/_matrix/client/(api/v1|[^/]+)/login/?(;.*)?$" "caseInsensitive" true "service" "matrix-synapse" "port" 8008 "middlewares" (list "traefik-hsts" "traefik-ratelimit-matrix-login") "bodyLimit" $matrixBody))) }}
+{{- end }}
+
+{{- $tokenLimit := dig "tokenRateLimit" dict .Values.global.keycloak | default dict }}
+{{- if dig "enabled" false $tokenLimit }}
+{{- $tokenPath := "/auth/realms/[^/]+/protocol/openid-connect/token/?(;.*)?$" }}
+{{- $tokenRoutes := list (dict "kind" "regex" "path" $tokenPath "caseInsensitive" true "service" "keycloak" "port" 8080 "middlewares" (list "traefik-hsts" "traefik-ratelimit-keycloak-token")) }}
+{{- $exempt := list }}
+{{- range $cidr := splitList "," (dig "exemptCidrs" "" $tokenLimit | toString) }}
+{{- if trim $cidr }}
+{{- $exempt = append $exempt (printf "ClientIP(`%s`)" (trim $cidr)) }}
+{{- end }}
+{{- end }}
+{{- if $exempt }}
+{{- /* limit-whitelist: exempt sources skip the limit. */}}
+{{- $tokenRoutes = append $tokenRoutes (dict "kind" "regex" "path" $tokenPath "caseInsensitive" true "extraMatch" (printf "(%s)" (join " || " $exempt)) "priorityBoost" 20 "service" "keycloak" "port" 8080 "middlewares" (list "traefik-hsts")) }}
+{{- end }}
+{{- $groups = append $groups (dict "name" "keycloak-token-rate-limit-ingress" "routes" $tokenRoutes) }}
+{{- end }}
+
+{{- /* Rewritten API routes */}}
+{{- $strip := concat (list "traefik-hsts") $gate (list "traefik-strip-service") }}
+{{- $corsStrip := concat (list "traefik-hsts" "traefik-cors-service") $gate (list "traefik-strip-service") }}
+{{- if (.Values.addonService).enabled }}
+{{- $groups = append $groups (dict "name" "addonservice-rewrite-ingress" "routes" (list
+  (dict "kind" "regex" "path" "/service/(addons)(/|$)(.*)" "service" "addonservice" "port" 8090 "middlewares" $strip "bodyLimit" (dig "ingress" "proxyBodySize" "16m" .Values.addonService)))) }}
+{{- end }}
+{{- $groups = append $groups (dict "name" "agencyservice-internal-ingress" "routes" (list
+  (dict "kind" "regex" "path" "/service/internal(/|$)(.*)" "service" "agencyservice" "port" 8080 "middlewares" $strip))) }}
+{{- $groups = append $groups (dict "name" "agencyservice-rewrite-ingress" "routes" (list
+  (dict "kind" "regex" "path" "/service/(agencies|agencyadmin)(/|$)(.*)" "service" "agencyservice" "port" 8080 "middlewares" $strip))) }}
+{{- $groups = append $groups (dict "name" "consultingtypeservice-rewrite-ingress" "routes" (list
+  (dict "kind" "regex" "path" "/service/(consultingtypes|consultingtypeadmin|topic-groups|topicadmin|topic|settingsadmin|settings)(/|$)(.*)" "service" "consultingtypeservice" "port" 8080 "middlewares" $strip))) }}
+{{- $groups = append $groups (dict "name" "tenantservice-ingress" "routes" (list
+  (dict "kind" "exact" "path" "/service/tenant/access" "service" "tenantservice" "port" 8081 "middlewares" $strip)
+  (dict "kind" "regex" "path" "/service/tenant/([0-9]+)" "service" "tenantservice" "port" 8081 "middlewares" (concat (list "traefik-hsts") $gate (list "traefik-rewrite-tenant-id")))
+  (dict "kind" "regex" "path" "/media/(.+)" "service" "tenantservice" "port" 8081 "middlewares" (list "traefik-hsts"))
+  (dict "kind" "regex" "path" "/service/tenant/public/(.+)" "service" "tenantservice" "port" 8081 "middlewares" $strip)
+  (dict "kind" "exact" "path" "/service/tenant/public/" "service" "tenantservice" "port" 8081 "middlewares" (concat (list "traefik-hsts") $gate (list "traefik-rewrite-tenant-public-root")))
+  (dict "kind" "exact" "path" "/service/tenant/public" "service" "tenantservice" "port" 8081 "middlewares" (concat (list "traefik-hsts") $gate (list "traefik-rewrite-tenant-public-root")))
+  (dict "kind" "exact" "path" "/service/tenantadmin" "service" "tenantservice" "port" 8081 "middlewares" $strip)
+  (dict "kind" "regex" "path" "/service/tenantadmin/(.+)" "service" "tenantservice" "port" 8081 "middlewares" $strip))) }}
+{{- $groups = append $groups (dict "name" "userservice-ingress" "routes" (list
+  (dict "kind" "regex" "path" "/service/(users|conversations|useradmin|appointments|matrix)(/|$)(.*)" "service" "userservice" "port" 8080 "middlewares" $corsStrip)
+  (dict "kind" "regex" "path" "/service/(error-reports)(/|$)(.*)" "service" "userservice" "port" 8080 "middlewares" $corsStrip)
+  (dict "kind" "regex" "path" "/service/(users/identity-suggestions|users/invitelinks/[^/]+/context)$" "caseInsensitive" true "service" "userservice" "port" 8080 "middlewares" (concat (list "traefik-hsts" "traefik-cors-service" "traefik-ratelimit-public-entry") $gate (list "traefik-strip-service")))
+  (dict "kind" "regex" "path" "/sessions/.*/service/matrix/(.*)" "service" "userservice" "port" 8080 "middlewares" (concat (list "traefik-hsts") $gate (list "traefik-rewrite-matrix-compat"))))) }}
+
+{{- /* Element Call static files on the main host and the legacy room links */}}
+{{- $groups = append $groups (dict "name" "element-call-mainhost-static-ingress" "routes" (list
+  (dict "kind" "exact" "path" "/config.json" "service" "element-call" "port" 80 "middlewares" (list "traefik-hsts"))
+  (dict "kind" "exact" "path" "/favicon.png" "service" "element-call" "port" 80 "middlewares" (list "traefik-hsts"))
+  (dict "kind" "prefix" "path" "/assets" "service" "element-call" "port" 80 "middlewares" (list "traefik-hsts"))
+  (dict "kind" "prefix" "path" "/room" "service" "element-call" "port" 80 "middlewares" (list "traefik-hsts"))
+  (dict "kind" "regex" "path" "/sessions/.*/room/?(.*)" "service" "element-call" "port" 80 "middlewares" (list "traefik-hsts" "traefik-redirect-call-host-room") "bodyLimit" "0"))) }}
+
+{{- /* MatrixRTC: token endpoint and LiveKit signaling (WebSocket, proxied natively) */}}
+{{- $groups = append $groups (dict "name" "livekit-ingress" "routes" (list
+  (dict "kind" "prefix" "path" "/livekit/jwt" "service" "matrixrtc-auth-policy-gateway" "port" 3010 "middlewares" (list "traefik-hsts" "traefik-cors-livekit-jwt" "traefik-ratelimit-livekit-jwt"))
+  (dict "kind" "regex" "path" "/livekit/sfu/?(.*)" "service" "livekit" "port" 7880 "middlewares" (list "traefik-hsts" "traefik-rewrite-livekit-sfu") "accessLogs" false))) }}
+
+{{- if (.Values.mediaScanner).enabled }}
+{{- $media := list (dict "kind" "prefix" "path" "/_matrix/media_proxy" "service" "media-scanner" "port" 8080 "middlewares" (list "traefik-hsts") "bodyLimit" .Values.mediaScanner.maxUploadSize) }}
+{{- if .Values.mediaScanner.blockDirectMediaAccess }}
+{{- range $path := list "/_matrix/media/v3/download" "/_matrix/media/v3/thumbnail" "/_matrix/media/r0/download" "/_matrix/media/r0/thumbnail" "/_matrix/media/v1/download" "/_matrix/media/v1/thumbnail" "/_matrix/client/v1/media/download" "/_matrix/client/v1/media/thumbnail" }}
+{{- $media = append $media (dict "kind" "regex" "path" $path "caseInsensitive" true "service" "media-scanner" "port" 8080 "middlewares" (list "traefik-hsts" "traefik-deny-all") "bodyLimit" "0") }}
+{{- end }}
+{{- end }}
+{{- $groups = append $groups (dict "name" "media-scanner-ingress" "routes" $media) }}
+{{- end }}
+
+{{- if .Values.storybook.enabled }}
+{{- $storybook := list }}
+{{- range $app := list "storybook-admin" "storybook-frontend" }}
+{{- $storybook = append $storybook (dict "kind" "regex" "path" (printf "/%s/(.*)" $app) "service" $app "port" 80 "middlewares" (list "traefik-hsts" "traefik-storybook-auth" "traefik-rewrite-storybook")) }}
+{{- $storybook = append $storybook (dict "kind" "regex" "path" (printf "/%s$" $app) "service" $app "port" 80 "middlewares" (list "traefik-hsts" (printf "traefik-redirect-%s" $app)) "bodyLimit" "0") }}
+{{- end }}
+{{- $groups = append $groups (dict "name" "storybook-dev-ingress" "routes" $storybook) }}
+{{- end }}
+
+{{- $signoz := get .Values "signoz" | default dict }}
+{{- if get $signoz "enabled" }}
+{{- $orisoIngress := get $signoz "orisoIngress" | default dict }}
+{{- $o := get .Values.global "observability" | default dict }}
+{{- $gateway := include "oriso.signozRouteGatewayName" . }}
+{{- $routes := list }}
+{{- if dig "enabled" true $orisoIngress }}
+{{- /* UI, assets and API go straight to SigNoz; the bare path redirect comes from the gateway. */}}
+{{- $routes = append $routes (dict "kind" "prefix" "path" "/signoz" "service" (include "oriso.signozServiceName" .) "port" (dig "signoz" "service" "port" 8080 $signoz) "middlewares" (list "traefik-hsts")) }}
+{{- $routes = append $routes (dict "kind" "exact" "path" "/signoz" "service" $gateway "port" "http" "middlewares" (list "traefik-hsts")) }}
+{{- end }}
+{{- if dig "webVitals" "enabled" false $o }}
+{{- $routes = append $routes (dict "kind" "exact" "path" "/signoz-rum/v1/metrics" "service" $gateway "port" "http" "middlewares" (list "traefik-hsts" "traefik-ratelimit-signoz-rum") "bodyLimit" "32k") }}
+{{- end }}
+{{- if dig "e2eTraceIngest" "enabled" false $o }}
+{{- $routes = append $routes (dict "kind" "exact" "path" "/signoz-e2e/v1/traces" "service" $gateway "port" "http" "middlewares" (list "traefik-hsts" "traefik-ratelimit-signoz-e2e" "traefik-signoz-e2e-auth") "bodyLimit" "256k") }}
+{{- end }}
+{{- if dig "orisoMcpServer" "enabled" false $signoz }}
+{{- $routes = append $routes (dict "kind" "regex" "path" "/signoz-mcp(/|$)(.*)" "service" "signoz-mcp-server" "port" "http" "middlewares" (list "traefik-hsts" "traefik-rewrite-signoz-mcp")) }}
+{{- end }}
+{{- if $routes }}
+{{- $groups = append $groups (dict "name" "signoz-ingress" "routes" $routes) }}
+{{- end }}
+{{- end }}
+
+{{- range $group := $groups }}
+---
+apiVersion: traefik.io/v1alpha1
+kind: IngressRoute
+metadata:
+  name: {{ $group.name }}-traefik
+  namespace: {{ $root.Release.Namespace }}
+  labels:
+    {{- include "oriso.traefik.labels" $root | nindent 4 }}
+spec:
+  entryPoints:
+    - {{ include "oriso.traefik.entryPoint" (dict "root" $root "name" "websecure") }}
+  routes:
+  {{- range $route := $group.routes }}
+  {{- $path := $route.path }}
+  {{- $matcher := "" }}
+  {{- if eq $route.kind "exact" }}
+  {{- $matcher = printf "Path(`%s`)" $path }}
+  {{- else if eq $route.kind "prefix" }}
+  {{- if $route.caseInsensitive }}
+  {{- $matcher = printf "PathRegexp(`(?i)^%s`)" (regexQuoteMeta $path) }}
+  {{- else }}
+  {{- $matcher = printf "PathPrefix(`%s`)" $path }}
+  {{- end }}
+  {{- else }}
+  {{- $matcher = printf "PathRegexp(`%s^%s`)" (ternary "(?i)" "" (eq (toString $route.caseInsensitive) "true")) $path }}
+  {{- end }}
+  {{- $match := printf "%s && %s" $host $matcher }}
+  {{- with $route.extraMatch }}
+  {{- $match = printf "%s && %s" $match . }}
+  {{- end }}
+  {{- $priority := add (include "oriso.traefik.priority" (dict "path" $path "exact" (eq $route.kind "exact"))) ($route.priorityBoost | default 0) }}
+  {{- include "oriso.traefik.route" (dict "root" $root "match" $match "priority" $priority "service" $route.service "port" $route.port "middlewares" $route.middlewares "bodyLimit" ($route.bodyLimit | default "") "accessLogs" (get $route "accessLogs")) | indent 2 }}
+  {{- end }}
+  tls:
+    secretName: {{ include "oriso.traefik.tlsSecret" $root }}
+{{- end }}
+---
+# element-call-ingress: the call host only redirects into the app (ssl-redirect: 'false').
+apiVersion: traefik.io/v1alpha1
+kind: IngressRoute
+metadata:
+  name: element-call-ingress-traefik
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "oriso.traefik.labels" . | nindent 4 }}
+spec:
+  entryPoints:
+    - {{ include "oriso.traefik.entryPoint" (dict "root" . "name" "websecure") }}
+  routes:
+    {{- include "oriso.traefik.route" (dict "root" . "match" (printf "Host(`%s`) && PathPrefix(`/`)" $callHost) "priority" 1100 "service" "element-call" "port" 80 "middlewares" (list "traefik-hsts" "traefik-permissions-policy-main-host" "traefik-redirect-element-call") "bodyLimit" "0") | indent 4 }}
+  tls:
+    secretName: {{ include "oriso.traefik.tlsSecret" . }}
+---
+# Plain HTTP: the main host redirects to HTTPS; the call host redirects into the app directly.
+# cert-manager HTTP-01 solver Ingresses of a Traefik issuer class have longer rules and win.
+apiVersion: traefik.io/v1alpha1
+kind: IngressRoute
+metadata:
+  name: http-redirect-traefik
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "oriso.traefik.labels" . | nindent 4 }}
+spec:
+  entryPoints:
+    - {{ include "oriso.traefik.entryPoint" (dict "root" . "name" "web") }}
+  routes:
+    {{- include "oriso.traefik.route" (dict "root" . "match" (printf "%s && PathPrefix(`/`)" $host) "priority" 1 "service" "frontend" "port" 8080 "middlewares" (list "traefik-https-redirect") "bodyLimit" "0") | indent 4 }}
+    {{- include "oriso.traefik.route" (dict "root" . "match" (printf "Host(`%s`) && PathPrefix(`/`)" $callHost) "priority" 1 "service" "element-call" "port" 80 "middlewares" (list "traefik-permissions-policy-main-host" "traefik-redirect-element-call") "bodyLimit" "0") | indent 4 }}
+{{- end }}

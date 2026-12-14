@@ -112,8 +112,7 @@ spec:
               value: {{ get $managed "conformanceCheck" | default false | quote }}
             - name: ORISO_DEPLOYMENT_IDENTITY_ENABLED
               value: {{ get $deploymentIdentity "enabled" | default false | quote }}
-          resources:
-{{ get $managed "resources" | default dict | toYaml | nindent 12 }}
+          resources: {{- include "oriso.resources" (dict "root" $ "name" "pythonScript" "values" (get $managed "resources")) | nindent 12 }}
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true

@@ -4,6 +4,9 @@ cert-manager:
   enabled: true
   # Supply the ACME account contact in environment values for a new installation.
   acmeEmail: ""
+  # IngressClass of the HTTP-01 solver Ingress. Change to the Traefik class only
+  # when Traefik serves the public HTTP traffic (docs/traefik-migration.md).
+  http01IngressClass: "nginx"
 
 global:
   # PriorityClass for the stateful data stores (MariaDB), Helm#576. Empty name
@@ -55,6 +58,8 @@ global:
     # Optional cluster-owned ingress-nginx controller to scrape. Environment
     # overlays must opt in because this chart does not install the controller.
     externalIngressNginxNamespace: ""
+    # Optional cluster-owned Traefik to scrape on its metrics entry point (9100).
+    externalTraefikNamespace: ""
     # Optional namespace of the cluster-owned cert-manager controller.
     externalCertManagerNamespace: ""
     dbMetrics: false
@@ -107,8 +112,6 @@ global:
   multitenancyEnabled: true
   multitenancyWithSingleDomainEnabled: "true"
 
-  topicsEnabled: "true"
-  featureTopicsEnabled: "true"
   statisticsEnabled: "true"
   demographicsEnabled: "false"
 
@@ -218,17 +221,21 @@ global:
       requireCheckScript: false
 
 matrix:
+  # Upgrade guard for calls. From v1.164.0 (element-hq/synapse#20257) the
+  # MSC4140 delayed-event endpoints require an access token. matrix-js-sdk
+  # 39.2.0 to 41.6.x (Element Call uses 39.4.0) restarts the call's delayed
+  # leave event without one, so the participant drops out about 1 s after
+  # joining. Before going above 1.163.x, move Element Call to matrix-js-sdk
+  # >= 41.7.0, keep the Frontend off 39.2.0-41.6.x, and keep one two-person
+  # call joined for more than 60 s.
   image: "matrixdotorg/synapse:v1.158.0"
   # Synapse container resources. Synapse is a single Python process; CFS
   # throttling at the limit delays every client request, including the
-  # MatrixRTC token check behind /livekit/jwt/sfu/get. Raise per environment.
-  resources:
-    requests:
-      cpu: 250m
-      memory: 512Mi
-    limits:
-      cpu: 500m
-      memory: 1Gi
+  # MatrixRTC token check behind /livekit/jwt/sfu/get, so the default has no
+  # CPU limit.
+  # Chart default: `synapse` in oriso.resourceDefaults (templates/_helpers.tpl). Keys set here deep-merge over it
+  # (e.g. only limits.memory); `{}` keeps the default.
+  resources: {}
   # Synapse delete_stale_devices_after (e.g. "90d"). Empty = never delete.
   # A deleted browser device signs that browser out of Matrix and drops its
   # encryption keys, so set it per environment after the product decision.
@@ -328,9 +335,11 @@ storybook:
   enabled: false
   replicas: 1
   image: "ghcr.io/openresilienceinitiative/oriso-storybook:dev"
-  adminImage: "ghcr.io/openresilienceinitiative/oriso-storybook:dev"
+  adminImage: "ghcr.io/openresilienceinitiative/oriso-admin-storybook:dev"
   pullPolicy: Always
   imagePullSecrets: []
+  # Chart default: `storybook` in oriso.resourceDefaults (templates/_helpers.tpl). Keys set here deep-merge over it
+  # (e.g. only limits.memory); `{}` keeps the default.
   resources: {}
   ingress:
     authSecret: ""
@@ -371,20 +380,10 @@ mediaScanner:
   resultCache:
     maxSize: 1024
     ttl: "1h"
-  resources:
-    requests:
-      cpu: "100m"
-      memory: "256Mi"
-    limits:
-      cpu: "500m"
-      memory: "512Mi"
-  clamavResources:
-    requests:
-      cpu: "200m"
-      memory: "1Gi"
-    limits:
-      cpu: "1"
-      memory: "2Gi"
+  # Chart default: `mediaScanner` and `clamav` in oriso.resourceDefaults (templates/_helpers.tpl). Keys set here deep-merge over it
+  # (e.g. only limits.memory); `{}` keeps the default.
+  resources: {}
+  clamavResources: {}
 
 # ---------- Infrastructure Services ----------------------------------------------------------------------------------
 
@@ -392,9 +391,12 @@ admin:
   replicas: 1
   imageName: "ghcr.io/openresilienceinitiative/oriso-admin"
   imageVersion: "dev"
+  # Reisen editor; pairs with userService.erstantwort below.
+  journeysEnabled: true
 # MongoDB
 online-counseling-mongodb:
-  # Size container requests and limits in the environment overlay.
+  # Chart default: charts/mongodb/values.yaml. Keys set here deep-merge over it
+  # (e.g. only limits.memory); `{}` keeps the default.
   resources: {}
   imageName: "mongo"
   imageVersion: "5.0"
@@ -431,7 +433,8 @@ networkPolicies:
 
 # MariaDB
 online-counseling-mariadb:
-  # Size container requests and limits in the environment overlay.
+  # Chart default: charts/mariadb/values.yaml. Keys set here deep-merge over it
+  # (e.g. only limits.memory); `{}` keeps the default.
   resources: {}
   imageName: "mariadb"
   imageVersion: "11.0.6"
@@ -481,6 +484,19 @@ matrixrtcAuth:
   bootstrap:
     enabled: true
     backoffLimit: 6
+  # Daily use of the membership-reader token, so Synapse keeps its device while
+  # no call happens (matrix.deleteStaleDevicesAfter deletes unseen devices and
+  # their tokens). The CronJob fails when the token is revoked. A missing block
+  # means on with these defaults. Keep it on while deleteStaleDevicesAfter is set.
+  membershipTokenKeepalive:
+    enabled: true
+    # Daily, cluster time zone. Must run more often than deleteStaleDevicesAfter.
+    schedule: "17 4 * * *"
+    # Empty uses elementCall.healthcheckImage, the digest-pinned curl image.
+    image: ""
+    resources:
+      requests: { cpu: 10m, memory: 16Mi }
+      limits: { cpu: 100m, memory: 32Mi }
   existingSecret:
     name: "matrixrtc-auth-secrets"
     membershipTokenKey: "matrix-membership-token"
@@ -488,6 +504,19 @@ matrixrtcAuth:
     livekitApiKeyKey: "livekit-api-key"
     livekitApiSecretKey: "livekit-api-secret"
     redisUrlKey: "redis-url"
+  # Token gateway request limit on /livekit/jwt. Empty keeps the gateway's own
+  # default: 120 requests per 60 s. Each gateway pod counts in memory per
+  # connecting address, and that address is an ingress controller pod, not the
+  # person (browsers reach it through ingress-nginx; ORISO hands backends no
+  # client IP). So everyone behind one controller pod shares one bucket in each
+  # gateway pod, and a call join costs two requests: with one of each, about
+  # 60 joins per minute get 429. The platform ceiling is maxRequests x gateway
+  # replicas x controller pods. Raise it here as a stopgap; per-person counting
+  # belongs in ORISO-Livekit. Each request makes about five Synapse requests,
+  # so size it against Synapse capacity (matrix.resources).
+  rateLimit:
+    windowMs: ""
+    maxRequests: ""
   # The dev branch tracks the dev tag; release branches pin these by digest
   # because they are the LiveKit authorization boundary.
   gateway:
@@ -506,7 +535,13 @@ livekit:
   # hostNetwork ports — the replica must fully terminate before its replacement starts.
   deploymentStrategy: Recreate
   terminationGracePeriodSeconds: 60
-  image: "docker.io/livekit/livekit-server:v1.13.5"
+  # Release tag for people, OCI index digest for the runtime (Helm#289). Kubernetes
+  # pulls by the digest, so a re-pushed tag cannot change what a rollout starts.
+  # The chart refuses a LiveKit image without a digest. When you bump the tag,
+  # replace the digest with the one the registry returns for the new tag, here and
+  # in values-dev.yaml, values-pre-dev.yaml, values-prod.yaml and the two LiveKit
+  # render tests (runbooks/account-inactivity-media-lifecycle.md lists the steps).
+  image: "docker.io/livekit/livekit-server:v1.13.11@sha256:25cd902de7cacbd5f1f779f6a6ac1eae20ba8f56b0935934ce6b0ab80d1e3d20"
   # Optional private signed-webhook receiver. Empty uses the chart's upstream
   # MatrixRTC authorization Service in the same namespace.
   legacyWebhookUrl: ""
@@ -514,8 +549,22 @@ livekit:
     # Pre-provision this Secret outside Helm for the same release-history boundary.
     name: "livekit-config-runtime"
     key: "config.yaml"
+  # ICE on the host-network SFU (Helm#627). Ignored when matrixrtcLifecycle is
+  # enabled; that mode sets its own RTC flags. With the defaults below LiveKit
+  # advertises every host interface and gives each call random UDP ports.
+  rtc:
+    # One UDP port for all ICE media (LiveKit rtc.udp_port). 0 = off. Open it
+    # for inbound UDP at the node firewall before enabling.
+    udpPort: 0
+    # Interface names whose addresses LiveKit advertises (rtc.interfaces.includes),
+    # e.g. [eth0]. Empty = all. A name missing on the node leaves no candidate there.
+    interfaces: []
+  # pprof listener (LiveKit debug_handler.port). 0 = off. It binds every address,
+  # so with hostNetwork it opens on the node's public IP: use only a port the
+  # node firewall drops, and set it back to 0 after profiling.
+  debugHandlerPort: 0
   # ICE fallback for restrictive client networks (ORISO-Frontend#1828).
-  # LiveKit offers UDP 50000-60000 and ICE/TCP 7881 on the node's public IP.
+  # LiveKit offers UDP (rtc above) and ICE/TCP 7881 on the node's public IP.
   # A client network that blocks both cannot build a peer connection and the
   # call ends after ~15-30 s with "ConnectionError: could not establish pc
   # connection". The embedded TURN server adds relay candidates on ports that
@@ -599,7 +648,6 @@ agencyService:
   liquibaseChangeLog: "classpath:db/changelog/agencyservice-master.xml"
   liquibaseContexts: "seed"
 
-  topicEnrichmentEnabled: "false"
 
   agencyDeleteworkflowCron: "0 20 4 * * *"
 
@@ -612,6 +660,9 @@ consultingTypeService:
   serviceURL: "http://consultingtypeservice:8080"
 
   keycloakResource: "consultingtype-service"
+
+  # Without it the image starts its built-in "local" developer profile (#703).
+  springProfilesActive: "prod"
 
   consultingTypesJsonPath : "consulting-type-settings"
   liquibaseChangeLog: "classpath:db/changelog/consultingtypeservice-master.xml"
@@ -683,18 +734,21 @@ addonService:
     enabled: true
   ingress:
     proxyBodySize: "16m"
-  resources:
-    requests:
-      cpu: "50m"
-      memory: "384Mi"
-    limits:
-      memory: "768Mi"
+  # Chart default: `addonservice` in oriso.resourceDefaults (templates/_helpers.tpl). Keys set here deep-merge over it
+  # (e.g. only limits.memory); `{}` keeps the default.
+  resources: {}
 
 
 # User service
 userService:
-  # Size container requests and limits in the environment overlay.
+  # Chart default: `userservice` in oriso.resourceDefaults (templates/_helpers.tpl). Keys set here deep-merge over it
+  # (e.g. only limits.memory); `{}` keeps the default.
   resources: {}
+  # Optional JVM settings (#724). Unset renders nothing; -Xmx in toolOptions
+  # overrides the image's -XX:MaxRAMPercentage=75.
+  # jvm:
+  #   toolOptions: "-Xmx640m -XX:+UseSerialGC"   # -> JAVA_TOOL_OPTIONS
+  #   mallocArenaMax: "2"                        # -> MALLOC_ARENA_MAX
   accountInactivity:
     enabled: false
     dryRun: true
@@ -705,11 +759,51 @@ userService:
   # have been deployed together and the operator has verified tenant origins.
   groupAppointmentMail:
     enabled: "false"
+  # ADR-036 decision 42: the first reply comes from the journey's on-board steps
+  # (v2, ORISO-Admin#1737).
+  erstantwort:
+    journeyFirstReplyEnabled: true
   # UserService#1845: tenant ids (comma-separated) that may hold digital group
   # appointments with an encrypted room and call. Empty keeps them off; add a
   # tenant only after the live call test proves that revoking access cuts the call.
   calendarGroups:
     matrixIdentityTenants: ""
+  # UserService#1880, ADR-042 §2: deletion of old appointment data. The job ships
+  # enabled; dryRun only counts per table. Switch dryRun off per environment after a
+  # dry run there showed plausible counts. Periods are UserService defaults (90/30 days).
+  appointmentRetention:
+    dryRun: true
+  # First deploy a claims-aware UserService on every replica with this switch off.
+  # Pin the current statistics HMAC value in a separate Secret before activating
+  # the one-way cutover. See runbooks/personal-reminder-claims.md.
+  personalReminders:
+    opaqueClaims: false
+    existingSecret:
+      name: ""
+      key: hmac-key
+  # UserService#1880, ADR-042 §4: field encryption of appointment times. The master
+  # key lives ONLY in an existing Kubernetes Secret created per environment outside
+  # Helm and Git (runbooks/appointment-encryption-master-key.md); it is never a chart
+  # value. Back it up apart from the database backups: losing it loses every
+  # encrypted appointment. A one-way rollout gate, not a test toggle: enable it once
+  # that Secret and its backup exist, and never switch it off again (UserService
+  # refuses to read sealed rows without the key).
+  appointmentEncryption:
+    enabled: false
+    # First activation uses Recreate. Once all serving replicas can decrypt,
+    # set this true to restore ordinary rolling updates (strategy-only change).
+    readersReady: false
+    existingSecret:
+      name: ""
+      masterKeyKey: "master-key"
+      masterKeyIdKey: "master-key-id"
+      # Optional keys in the same Secret, set only while changing the master key.
+      previousMasterKeyKey: "previous-master-key"
+      previousMasterKeyIdKey: "previous-master-key-id"
+    # Yearly rotation of the per-tenant data keys; on suspicion of a leak set
+    # rotateBefore to the current UTC instant (e.g. 2026-12-07T10:00:00Z).
+    rotationPeriod: "P365D"
+    rotateBefore: ""
   # Provision/rotate this existing Secret outside anonymous requests before enabling
   # the new identity suggestions UI. Without it, suggestions fail closed with 503.
   # The Synapse credential has admin privileges; the lookup code uses only GET.
@@ -770,6 +864,11 @@ userService:
   eventNotificationRetention:
     readDays: 90
     absoluteDays: 365
+
+  # UserService#1115: finished case handover records are deleted this many days after creation;
+  # records that still drive a workflow stay. 0 or less switches the job off. Ships OFF (0) until
+  # the data protection officer approves the period; the DSFA proposal is 365 (12 months).
+  caseHandoverRetentionDays: 0
 
   # 2FA / OTP login posture — enabled by default.
   otpAllowedForUsers: "true"
@@ -832,6 +931,32 @@ nginxController:
   scopeToReleaseNamespace: false
   keepBothRbacScopes: false
 
+# Opt-in Traefik routes next to ingress-nginx (ORISO-Helm#667, docs/traefik-migration.md).
+# Renders traefik.io/v1alpha1 IngressRoutes and Middlewares for global.domainName;
+# the Traefik controller itself (v3.3+, with its CRDs) is installed separately.
+# NGINX keeps serving live traffic until DNS or the load balancer points at Traefik.
+traefik:
+  enabled: false
+  # Entry point names of the Traefik installation.
+  entryPoints:
+    web: web
+    websecure: websecure
+  # Added to every Traefik resource. Set the Traefik kubernetesCRD provider's
+  # labelSelector to match, so only the intended Traefik instance serves them.
+  routeLabels:
+    ingress.oriso.org/controller: traefik
+  # ingress-nginx's default proxy-body-size, applied to routes without their own limit.
+  defaultMaxBodySize: "1m"
+  # Traefik pods admitted by the Keycloak, application and MatrixRTC NetworkPolicies.
+  # Empty namespace means the release namespace only.
+  controller:
+    namespace: "traefik"
+    podLabels:
+      app.kubernetes.io/name: traefik
+    # Pod port of the websecure entry point. Pods that call the public host reach
+    # Traefik on this port after Service DNAT (MatrixRTC userinfo egress).
+    websecurePort: 8443
+
 # IP anonymization proxy — replaces X-Real-IP/X-Forwarded-For with a
 # session-scoped UUID so no ORISO backend ever sees a real client IP.
 ipAnonymizer:
@@ -887,13 +1012,9 @@ signoz:
       apiKeySecretName: ""
     # Existing SigNoz notification channel; the chart does not create it.
     channelName: "oriso-alerts-slack"
-    resources:
-      requests:
-        cpu: 25m
-        memory: 32Mi
-      limits:
-        cpu: 250m
-        memory: 128Mi
+    # Chart default: `pythonScript` in oriso.resourceDefaults (templates/_helpers.tpl). Keys set here deep-merge over it
+    # (e.g. only limits.memory); `{}` keeps the default.
+    resources: {}
   signoz:
     env:
       signoz_global_external__url: "https://your-domain.example.com/signoz"
@@ -914,15 +1035,18 @@ signoz:
     nodeSelector: {}
     tolerations: []
     image: "docker.io/signoz/signoz-mcp-server:v0.20.0@sha256:b739763a41a0e50741c886fceb9bf2acae45b8adba22d313e1960b35cd5880af"
-    resources:
-      requests:
-        cpu: 25m
-        memory: 128Mi
-      limits:
-        # Upstream asks for at least 512Mi in containers.
-        memory: 512Mi
+    # Upstream asks for at least 512Mi in containers.
+    # Chart default: `signozMcpServer` in oriso.resourceDefaults (templates/_helpers.tpl). Keys set here deep-merge over it
+    # (e.g. only limits.memory); `{}` keeps the default.
+    resources: {}
   # Data protection (templates/signoz/signoz-data-protection.yaml): volumes
   # switched to reclaim Retain after every upgrade, daily signoz.db backup.
+  # Helm#706: SigNoz session signing key, generated once into the
+  # oriso-signoz-session Secret and reused on every upgrade. Set create: false
+  # where Helm can't read the cluster (Argo CD) and provide that Secret
+  # (key jwt-secret) yourself.
+  orisoSessionSecret:
+    create: true
   orisoDataProtection:
     enabled: true
     image: "docker.io/library/python:3.13-alpine@sha256:79e7a9b9ff1cbceff819f856fb374477792a5967759d94df266de7b7b4120e6f"
@@ -949,12 +1073,9 @@ signoz:
     additionalEnvs:
       # Stamped onto browser metrics; must equal global.observability.deploymentEnvironment.
       ORISO_DEPLOYMENT_ENVIRONMENT: ""
-    resources:
-      requests:
-        cpu: 100m
-        memory: 200Mi
-      limits:
-        memory: 1Gi
+    # Chart default: charts/signoz/values.yaml `otelCollector.resources`. Keys set here deep-merge over it
+    # (e.g. only limits.memory); `{}` keeps the default.
+    resources: {}
     ports:
       jaeger-thrift:
         enabled: false
@@ -991,13 +1112,9 @@ signozCollector:
     repository: docker.io/otel/opentelemetry-collector-contrib
     tag: "0.139.0"
     pullPolicy: ""
-  resources:
-    requests:
-      cpu: 100m
-      memory: 128Mi
-    limits:
-      cpu: 500m
-      memory: 512Mi
+  # Chart default: `k8sInfraAgent` and `k8sInfraDeployment` in oriso.resourceDefaults (templates/_helpers.tpl). Keys set here deep-merge over it
+  # (e.g. only limits.memory); `{}` keeps the default.
+  resources: {}
 
 # Data store monitoring (global.observability.dbMetrics). The reconcile job uses
 # the stores' own images for MariaDB and MongoDB and this curl image for the
@@ -1022,6 +1139,8 @@ healthDashboard:
     pullPolicy: ""
   replicas: 1
   namespace: ""
+  # Chart default: `healthDashboard` in oriso.resourceDefaults (templates/_helpers.tpl). Keys set here deep-merge over it
+  # (e.g. only limits.memory); `{}` keeps the default.
   resources: {}
   service:
     type: ClusterIP

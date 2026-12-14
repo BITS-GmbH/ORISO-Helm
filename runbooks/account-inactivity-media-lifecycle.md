@@ -156,7 +156,72 @@ codes, never original URIs, headers, request bodies, or SDK exception payloads.
 Any additional external proxy must also suppress token-bearing URLs; verify this
 in deployment acceptance, including controller error logs.
 
-The configured `docker.io/livekit/livekit-server:v1.13.5` image was checked locally
+The default image is LiveKit `v1.13.11` since Helm#627. Since Helm#289 the chart
+pins it by digest and refuses a LiveKit image without one:
+
+```text
+docker.io/livekit/livekit-server:v1.13.11@sha256:25cd902de7cacbd5f1f779f6a6ac1eae20ba8f56b0935934ce6b0ab80d1e3d20
+```
+
+The tag stays for readability (the reason for the tag-only decision in Helm#300);
+the kubelet pulls by the digest. This supersedes Helm#300's tag-only pin. On
+2026-12-10 Docker Hub still returned this OCI index digest for `v1.13.11`.
+
+**Rollout impact.** The image string changes, so the first `helm upgrade` after
+Helm#289 restarts LiveKit once even though the image bytes are the same. With one
+replica, `Recreate` and host networking, ongoing calls drop for about a minute.
+Upgrade outside call hours. For Prod, which the hoster runs through ArgoCD,
+agree the sync window with the hoster (or pause auto-sync) before the release
+that carries Helm#289 reaches the tracked revision.
+
+**Before the first upgrade after Helm#289.** Where the deploy loads an
+environment overlay (`values-dev.yaml`, and `values-pre-dev.yaml` on top of it,
+or `values-prod.yaml`), the overlay carries the pinned reference and overrides
+any `livekit.image` in the operator's own `values.yaml`. Live Dev's
+`helm deploy.txt` and the SigNoz rollout in `runbooks/signoz-dev.md` load no
+overlay, only the hand-kept `values.yaml`. There, set `livekit.image` in that
+`values.yaml` to the pinned reference above before upgrading, then check with
+`helm upgrade ... --dry-run=server`. Otherwise the upgrade stops before touching
+the cluster with `livekit.image must be pinned by digest`. Deleting the line is
+not an alternative: the chart ships no root `values.yaml`, so the render then
+stops with `livekit.image must be set`.
+
+**SigNoz preflight.** `scripts/check_helm_workload_images.py` compares kept
+images by exact string, so it reports `Deployment/livekit` as changed for any
+revision on either side of Helm#289. A chart upgrade carries every change since
+the deployed revision, so there is no LiveKit-only upgrade. Sequence it instead:
+upgrade to the Helm#289 merge commit (or a later approved commit) with the usual
+command first, then run the SigNoz preflight against that new baseline.
+
+**Rollback.** A `helm rollback` to a revision from before Helm#289 restores the
+tag-only reference; today that is still the same image. It restarts LiveKit
+again, and the next forward upgrade restarts it once more. The SigNoz rollback
+gate (`verify_signoz_rollback`) refuses such a target, because the LiveKit image
+string differs. The supported reversal is a forward upgrade with current pins.
+
+**Bump procedure.** Read the new tag's digest from the registry and confirm that
+the digest resolves:
+
+```bash
+skopeo inspect --raw docker://docker.io/livekit/livekit-server:vX.Y.Z | sha256sum
+skopeo inspect docker://docker.io/livekit/livekit-server@sha256:<digest>
+```
+
+Change tag and digest together in every place that holds the reference, or the
+bump is silently overridden or CI fails:
+
+- `values.yaml.default`
+- `values-dev.yaml`, `values-pre-dev.yaml`, `values-prod.yaml`
+- `tests/render_livekit_rtc_test.py` and `tests/render_image_pull_policy_test.py`
+- live Dev's hand-kept `values.yaml`, if it sets `livekit.image`
+
+The chart checks only that a digest is present, not that it belongs to the tag.
+
+LiveKit v1.13.11 was started locally on 2026-12-06 with all rendered lifecycle
+CLI flags; it accepted them and reported ICE/TCP 7881 and ICE/UDP 7882, as
+v1.13.5 did.
+
+The previously configured `docker.io/livekit/livekit-server:v1.13.5` image was checked locally
 with `help-verbose` and `ports` on 2026-09-16. The pulled manifest digest was
 `sha256:3497163e15c48fef6e7830c78716f9e9d5edc28abf7aa90b61c86e93bbc306b1`.
 All rendered network and logging CLI flags were accepted; `ports` reported HTTP

@@ -35,6 +35,7 @@ global:
     deploymentEnvironment: "production"
     appMetrics: false
     externalIngressNginxNamespace: ""
+    externalTraefikNamespace: ""
     dbMetrics: false
     webVitals:
       enabled: false
@@ -45,11 +46,22 @@ signozCollector:
   enabled: false
 
 signoz:
+  # Argo CD renders without cluster access, so a generated key would change on
+  # every sync. Provide the oriso-signoz-session Secret before enabling SigNoz.
+  orisoSessionSecret:
+    create: false
   telemetryStoreMigrator:
     # This overlay is applied by Argo CD. SigNoz itself remains opt-in.
     argocdSyncHook: true
   orisoIngress:
     enabled: false
+    # Public SigNoz routes, once opted in, use the gateway instead of snippets
+    # (ORISO-Helm#536). Nothing renders while every SigNoz route is off. An
+    # installation that already publishes a SigNoz route prepares the gateway in
+    # its own rollout first (useRouteGateway=false), then switches
+    # (docs/signoz-ingress-route-gateway.md).
+    prepareRouteGateway: true
+    useRouteGateway: true
   orisoObservability:
     enabled: false
   signoz:
@@ -80,8 +92,13 @@ tenantService:
   springProfilesActive: "prod"
   liquibaseContexts: "prod"
 consultingTypeService:
+  springProfilesActive: "prod"
   liquibaseContexts: "prod"
+admin:
+  journeysEnabled: false
 userService:
+  erstantwort:
+    journeyFirstReplyEnabled: false
   springProfilesActive: "prod"
   # Set global.emailBrandingName and global.emailLegalOrganisationName in the
   # operator's installation values; this generic overlay assumes neither.
@@ -109,3 +126,39 @@ userService:
 # once per installation and never change it. Set matrix.synapseServerName,
 # matrix.matrixServerName, global.matrix.matrixServerName and
 # matrixrtcAuth.membershipReaderUserId (@matrixrtc-auth:<matrix host>).
+
+# Ingress hardening (ORISO-Helm#536, Frank's decision of 10 Dec 2026) for the
+# bundled controller. Final state: no snippet annotations, Secrets readable only
+# in the release namespace. A fresh install applies it directly.
+# An existing installation must NOT sync this in one step: Argo CD renders
+# offline, so the chart's live guards (RBAC rollout, live snippet inventory) do
+# not run. Before syncing, the operator moves every nginx-class Ingress into the
+# release namespace or off this controller, then applies the stages listed in
+# values-pre-dev.yaml, verifying each. Stage overrides must load after this file
+# (a later -f, --set, or Argo CD parameters); values loaded before it are
+# replaced by the end state below.
+# An installation that sets nginxController.enabled=false and uses its own
+# controller gets only the route changes. That controller must first list
+# Permissions-Policy in global-allowed-response-headers, set
+# limit-req-status-code: "429", and carry the /_synapse path check as its own
+# server-snippet (docs/ingress-snippet-shutdown.md); otherwise the routes lose
+# the header, answer 503 instead of 429, and expose non-client /_synapse paths.
+# Disable snippets and scope its Secret access in its own configuration.
+nginxController:
+  # Standard Permissions-Policy header and HTTP 429 instead of snippets.
+  useStandardRoutePolicies: true
+  scopeToReleaseNamespace: true
+  disableSnippetAnnotations: true
+
+matrix:
+  # /.well-known/matrix/server from the Synapse discovery listener instead of a
+  # server-snippet. On an existing install, verify port 8802 before this switch.
+  routeServerDiscoveryViaSynapse: true
+
+livekit:
+  # Helm#289: the pin lives here too, because deploys that use this overlay load
+  # the operator's own, git-ignored values.yaml (tag-only before Helm#289) first.
+  # This overlay therefore owns livekit.image: a LiveKit set in values.yaml is
+  # overridden. Keep it equal to values.yaml.default; tests/render_livekit_rtc_test.py
+  # checks it. Live Dev's `helm deploy.txt` loads no overlay (see the runbook).
+  image: "docker.io/livekit/livekit-server:v1.13.11@sha256:25cd902de7cacbd5f1f779f6a6ac1eae20ba8f56b0935934ce6b0ab80d1e3d20"

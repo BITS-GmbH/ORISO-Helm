@@ -20,7 +20,7 @@ ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "scripts" / "backup_datastores.py"
 RECIPIENT = "age1" + "q" * 58
 KUBECTL = """#!/usr/bin/env python3
-import json, os, sys
+import gzip, json, os, sys
 args = sys.argv[1:]
 open(os.environ["BACKUP_TEST_CALLS"], "a").write(json.dumps(args) + "\\n")
 action = args[6]
@@ -32,8 +32,13 @@ if action == "get":
     sys.exit(0)
 if scenario == "empty-dump":
     sys.exit(0)
-sys.stdout.write("synthetic dump of " + args[7 + 1] + "\\n")
-sys.exit(1 if scenario == "failed-dump" else 0)
+dumps = sum(1 for line in open(os.environ["BACKUP_TEST_CALLS"]) if '"exec"' in line)
+data = ("synthetic dump of " + args[7 + 1] + "\\n").encode()
+# Like pg_dump --compress, a dump that asks for compression writes gzip itself.
+sys.stdout.buffer.write(gzip.compress(data) if "--compress=" in args[-1] else data)
+sys.stdout.flush()
+broken = scenario == "failed-dump" or (scenario == "flaky-dump" and dumps == 1)
+sys.exit(1 if broken else 0)
 """
 # The fixture "encrypts" by prefixing a marker, so a test can prove the stream went through age.
 AGE = """#!/usr/bin/env python3
@@ -108,6 +113,36 @@ class DatastoreBackupTest(unittest.TestCase):
         dump = next(c for c in calls if c[6] == "exec")[-1]
         exclusions = [argument for argument in dump.split() if argument.startswith("--exclude-table")]
         self.assertEqual(exclusions, ["--exclude-table-data=public.e2e_one_time_keys_json"])
+
+    def test_postgres_compresses_in_the_pod_and_is_not_gzipped_twice(self):
+        result = self.run_backup("matrix-postgres", "ok", "--age-recipients-file", str(self.recipients))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        calls = [json.loads(line) for line in self.calls.read_text().splitlines()]
+        self.assertIn("--compress=6", next(c for c in calls if c[6] == "exec")[-1].split())
+        blob = next(self.output.glob("matrix-postgres-*/synapse.sql.gz.age")).read_bytes()
+        # One gzip layer: restores run age --decrypt | gunzip | psql.
+        self.assertTrue(gzip.decompress(blob.removeprefix(b"AGE-FIXTURE\n")).startswith(b"synthetic dump of "))
+
+    def test_a_broken_dump_stream_is_retried_once(self):
+        for datastore in ("matrix-postgres", "mongodb"):
+            with self.subTest(datastore=datastore):
+                self.calls.unlink(missing_ok=True)
+                result = self.run_backup(datastore, "flaky-dump", "--age-recipients-file", str(self.recipients))
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn("retrying once", result.stderr)
+                calls = [json.loads(line) for line in self.calls.read_text().splitlines()]
+                self.assertEqual(sum(c[6] == "exec" for c in calls), 2)
+                run = next(self.output.glob(f"{datastore}-*"))
+                self.assertEqual(len(list(run.iterdir())), 1)
+
+    def test_a_second_failure_publishes_nothing(self):
+        result = self.run_backup("matrix-postgres", "failed-dump", "--age-recipients-file", str(self.recipients))
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("Dump for synapse.sql.gz.age failed", result.stderr)
+        self.assertNotIn("MariaDB", result.stderr)
+        calls = [json.loads(line) for line in self.calls.read_text().splitlines()]
+        self.assertEqual(sum(c[6] == "exec" for c in calls), 2)
+        self.assertEqual(self.published(), [])
 
     def test_mongodb_password_is_not_a_command_line_argument(self):
         self.run_backup("mongodb", "ok", "--age-recipients-file", str(self.recipients))

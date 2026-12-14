@@ -136,8 +136,8 @@ class Admin:
             raise Error('BACKEND_CLIENT_INVALID: realm client scopes')
         matches = [scope for scope in scopes if scope.get('name') == ADMIN_API_SCOPE]
         if not matches:
-            # Keycloak versions before the Admin REST audience check have no built-in scope.
-            return None
+            # Built in since Keycloak 26.8.2; without it the Admin REST callers would be half-reconciled.
+            raise Error('BACKEND_CLIENT_INVALID: realm has no kc-admin-api client scope; Keycloak 26.8.2 or newer is required; nothing changed')
         scope = matches[0]
         if (len(matches) != 1 or scope.get('protocol') != 'openid-connect'
                 or not isinstance(scope.get('id'), str) or not scope['id']):

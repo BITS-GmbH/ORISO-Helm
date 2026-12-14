@@ -81,6 +81,7 @@ spec:
     - ports:
         - protocol: TCP
           port: 443
+    {{- include "oriso.traefik.websecureEgress" . | nindent 4 }}
     - to:
         - namespaceSelector:
             matchLabels:
@@ -156,6 +157,7 @@ spec:
     - ports:
         - protocol: TCP
           port: 443
+    {{- include "oriso.traefik.websecureEgress" . | nindent 4 }}
     - to:
         - namespaceSelector:
             matchLabels:

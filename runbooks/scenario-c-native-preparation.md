@@ -102,7 +102,8 @@ ORISO_REQUIRE_KEYCLOAK_DOCKER=1 python3 tests/keycloak_scenario_c_reconcile_test
 ```
 
 The native test imports the rendered Helm realm into a fresh pinned Keycloak
-26.6.3, prepares the policy through installer REST, checks a second reconciliation,
+26.8.2-3, prepares the policy through installer REST, checks a second reconciliation,
 preserves existing ordinary/protected humans, and verifies allowed/denied calls
-with real actor tokens. Enabling clients and setting synthetic secrets happens
+with real actor tokens. Actor tokens carry no Admin REST audience, so native
+`/admin` calls return 401; the policy test grants `kc-admin-api` first (Helm#613). Enabling clients and setting synthetic secrets happens
 only inside the isolated permission fixture. It is not runtime cutover proof.

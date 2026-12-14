@@ -122,6 +122,10 @@ data:
     report_stats: false
     # KDG epic #282 task 2: accounts are provisioned only via Keycloak/UserService (ADR-005).
     enable_registration: false
+    # Q6 (ORISO-Frontend#2337): a new room is encrypted even when its creator
+    # did not ask for it, so no client can create a clear-text room by mistake.
+    # Existing rooms are not changed (Q1: legacy rooms keep today's behaviour).
+    encryption_enabled_by_default_for_room_type: all
     # Public client URL (login well-known, generated links). Synapse is served
     # on the main host under /_matrix (matrix-client-ingress); matrixApiUrl is
     # the in-cluster address for services and must not be advertised.

@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Render guard: Synapse CPU comes from values. Dev keeps the 500m/1500m CPU
-that ended CFS throttling of Synapse on 2026-11-21 (MatrixRTC token checks
-timed out behind it), and a values file without matrix.resources keeps the
-previous fixed values."""
+"""Render guard: Synapse has no CPU limit by default (Helm #701). A 500m CFS
+limit throttled Synapse on 2026-11-21 and MatrixRTC token checks timed out
+behind it. Values without matrix.resources, or with `null`, get the chart
+default; a partial override keeps the rest of it."""
 
 from __future__ import annotations
 
@@ -56,17 +56,18 @@ def render(*extra: str) -> dict:
 def main() -> int:
     default = render()
     assert default == {
-        "requests": {"cpu": "250m", "memory": "512Mi"},
-        "limits": {"cpu": "500m", "memory": "1Gi"},
+        "requests": {"cpu": "190m", "memory": "320Mi"},
+        "limits": {"memory": "1Gi"},
     }, default
 
     dev = render("-f", os.path.join(CHART_DIR, "values-dev.yaml"))
-    assert dev["requests"]["cpu"] == "500m", dev
-    assert dev["limits"]["cpu"] == "1500m", dev
-    assert dev["limits"]["memory"] == "1Gi", dev
+    assert dev == default, dev
 
     fallback = render("--set", "matrix.resources=null")
     assert fallback == default, fallback
+
+    partial = render("--set-string", "matrix.resources.requests.cpu=500m")
+    assert partial == {"requests": {"cpu": "500m", "memory": "320Mi"}, "limits": {"memory": "1Gi"}}, partial
 
     print("synapse resources render: ok")
     return 0

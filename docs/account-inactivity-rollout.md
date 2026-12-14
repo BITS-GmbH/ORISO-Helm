@@ -93,7 +93,7 @@ unchanged. With the gate off, those paths stay on `main-ingress`. Specialized
 API ingresses keep their existing rewrites and CORS annotations.
 
 Keycloak `/auth`, frontend/admin/static pages, public editor `/media` images,
-Synapse `/_matrix` and `/_synapse`, Element Call and LiveKit JWT/SFU routes are
+Synapse `/_matrix` and `/_synapse/client`, Element Call and LiveKit JWT/SFU routes are
 excluded. Operational health/SigNoz dashboards also keep their own authentication.
 Matrix/LiveKit have their own credentials and suspension controls.
 

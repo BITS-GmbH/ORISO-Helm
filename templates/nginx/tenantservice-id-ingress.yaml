@@ -3,7 +3,12 @@ kind: Ingress
 metadata:
   annotations:
     {{- include "oriso.accountInactivity.authAnnotations" . | nindent 4 }}
-    nginx.ingress.kubernetes.io/rewrite-target: /tenant/$1
+    # Public routes under /service/tenant/{id}. The path is anchored and lists
+    # each public sub-route, so the rewrite keeps it ($2) instead of cutting
+    # every request down to /tenant/{id} (ORISO-TenantService#291). Sub-routes
+    # that stay inside the cluster, such as /tenant/{id}/deletion and
+    # /tenant/{id}/internal/*, must not be added here.
+    nginx.ingress.kubernetes.io/rewrite-target: /tenant/$1$2
     nginx.ingress.kubernetes.io/use-regex: 'true'
   name: tenantservice-id-ingress
 spec:
@@ -17,5 +22,5 @@ spec:
             name: tenantservice
             port:
               number: 8081
-        path: /service/tenant/([0-9]+)
+        path: /service/tenant/([0-9]+)(/smtp-test-deliveries)?/?$
         pathType: ImplementationSpecific

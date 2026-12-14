@@ -107,12 +107,12 @@ class ObservabilityOverlayTest(unittest.TestCase):
     def test_check_detects_lost_dev_overlay_without_printing_values(self) -> None:
         self.values["signozCollector"]["enabled"] = False
         self.values["global"]["observability"].pop("webVitals")
-        self.values["signoz"]["clickhouse"]["resources"]["limits"]["memory"] = "DO-NOT-PRINT"
+        self.values["signoz"]["otelCollector"]["additionalEnvs"]["ORISO_DEPLOYMENT_ENVIRONMENT"] = "DO-NOT-PRINT"
         result = self.check_effective(yaml.safe_dump(self.values))
         self.assertEqual(result.returncode, 1)
         self.assertIn("signozCollector.enabled", result.stderr)
         self.assertIn("global.observability.webVitals", result.stderr)
-        self.assertIn("signoz.clickhouse.resources.limits.memory", result.stderr)
+        self.assertIn("signoz.otelCollector.additionalEnvs.ORISO_DEPLOYMENT_ENVIRONMENT", result.stderr)
         self.assertNotIn("DO-NOT-PRINT", result.stderr + result.stdout)
 
     def test_check_rejects_invalid_input_without_echoing_it(self) -> None:

@@ -1,0 +1,14 @@
+# Defaults for this subchart; override under `online-counseling-keycloak:` in
+# your values file. Overrides deep-merge: setting only limits.memory keeps the
+# requests. Sizing basis: oriso.resourceDefaults in templates/_helpers.tpl (Helm #701).
+
+# Keycloak (Quarkus JVM). Dev p99 780 MiB / 69m, startup burst 2.6 cores.
+# No CPU limit on purpose: a CFS cap slows startup and login latency.
+keycloakResources:
+  requests: {cpu: 100m, memory: 800Mi}
+  limits: {memory: 1536Mi}
+
+# wait-for-mariadb init container (busybox nc loop).
+initResources:
+  requests: {cpu: 10m, memory: 16Mi}
+  limits: {cpu: 100m, memory: 64Mi}

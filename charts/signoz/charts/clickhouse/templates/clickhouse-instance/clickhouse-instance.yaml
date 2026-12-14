@@ -214,6 +214,9 @@ spec:
               image: {{ include "clickhouse.initContainers.udf.image" . }}
               imagePullPolicy: {{ .Values.initContainers.udf.image.pullPolicy }}
               securityContext: {{ toYaml .Values.containerSecurityContext | nindent 16 }}
+              {{- with .Values.initContainers.udf.resources }}
+              resources: {{- toYaml . | nindent 16 }}
+              {{- end }}
               command:
                 {{- toYaml .Values.initContainers.udf.command | nindent 16 }}
               volumeMounts:

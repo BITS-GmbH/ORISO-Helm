@@ -261,8 +261,53 @@ class NativeScenarioCReconcileTest(unittest.TestCase):
             5, len({self.admin("GET", "/users/" + uid)["id"] for uid in account_ids})
         )
 
-    def test_real_actor_tokens_keep_group_commit_and_protected_denials(self):
+    def test_real_actor_tokens_have_no_native_admin_rest_access(self):
+        # Keycloak 26.8.2 checks the Admin REST audience. Task actors never get
+        # kc-admin-api: their lifecycle/OTP endpoints require an exact audience
+        # set (Helm#613), so every native call is refused before any permission
+        # check. Native FGAP semantics: keycloak_native_admin_permissions_test.
         self.prepare()
+        human = self.user("existing-consultant", ["/human-roles/consultant"])
+        protected = self.user(
+            "existing-platform-admin", ["/protected-admins/platform-admins"]
+        )
+        registration = self.admin("GET", "")["registrationAllowed"]
+        for actor in ("account-create", "account-admin", "mail"):
+            token = self.actor_token(actor)
+            for method, path, body in (
+                (
+                    "POST",
+                    "/users",
+                    {
+                        "username": "native-" + actor,
+                        "enabled": False,
+                        "groups": ["/pending-provisioning"],
+                    },
+                ),
+                ("GET", "/users/" + human, None),
+                ("PUT", "/users/" + human, {"firstName": "Forbidden"}),
+                ("GET", "/users/" + protected, None),
+                ("PUT", "", {"registrationAllowed": True}),
+                ("PUT", "", {"smtpServer": {"host": "mail.example.invalid"}}),
+            ):
+                with self.subTest(actor=actor, method=method, path=path):
+                    self.assertEqual(401, self.native(token, method, path, body)[0])
+            self.assertEqual(
+                [], self.admin("GET", "/users?username=native-" + actor + "&exact=true")
+            )
+        self.assertNotEqual(
+            "Forbidden", self.admin("GET", "/users/" + human).get("firstName")
+        )
+        self.assertEqual(registration, self.admin("GET", "")["registrationAllowed"])
+
+    def test_reconciled_actor_policies_keep_group_commit_and_protected_denials(self):
+        # Production actors have no Admin REST audience (test above). Grant it here
+        # so the reconciled permission policies, which the lifecycle and OTP
+        # endpoints evaluate in-process, still get a real 201/204/403 check.
+        self.prepare()
+        for actor in ("account-create", "account-admin", "mail"):
+            client = next(c for c in self.admin("GET", "/clients") if c["clientId"] == "backend-" + actor)
+            shared.grant_admin_api_scope(self.admin, client["id"])
         human = self.user("existing-consultant", ["/human-roles/consultant"])
         centre_admin = self.user("existing-centre-admin", ["/human-roles/agency-admin"])
         protected = self.user(

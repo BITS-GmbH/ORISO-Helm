@@ -4,7 +4,7 @@ The Dev master runs a nightly logical backup of the Helm MariaDB StatefulSet wit
 
 This replaces the hand-installed `/root/db-backups/backup-mariadb.sh` cron job, which is not in Git. That job pinned the pod name `oriso-mariadb-0` and called `mysql`/`mysqldump`. The chart names the pod `mariadb-0`, and the MariaDB 11.0.6 image ships only `mariadb`/`mariadb-dump`. Every run from 14 July to 21 November 2026 therefore failed and left an empty dated folder. `backup_mariadb.py` uses `pod/mariadb-0` and the `mariadb`/`mariadb-dump` clients. `tests/test_mariadb_host_backup_units.py` fails the chart CI if the script's pod name and the rendered StatefulSet drift apart again.
 
-On 21 November 2026 the legacy script was repaired in place as an interim fix (copy of the old version: `/root/db-backups/backup-mariadb.sh.bak-20261121`). Its first good run is `/root/db-backups/mariadb/20261121_070458`. The last complete July nightlies (`20260709`–`20260713`) were copied to `/root/db-backups/archive-nightly-2026-07`, so the legacy job's keep-latest-5 clean-up cannot delete them. Keep that archive folder until the retention decision under #282 says otherwise.
+On 21 November 2026 the legacy script was repaired in place as an interim fix (copy of the old version: `/root/db-backups/backup-mariadb.sh.bak-20261121`). Its first good run is `/root/db-backups/mariadb/20261121_070458`. The last complete July nightlies (`20260709`–`20260713`) were copied to `/root/db-backups/archive-nightly-2026-07`, so the legacy job's keep-latest-5 clean-up cannot delete them. The retention decision is made: database backups are kept 30 days (ADR-042, OpenResilienceInitiative/ORISO-UserService#1880). Once a restore from the new folder has been verified (see below), Operations removes `mariadb/` and `archive-nightly-2026-07/`; until then they are the only copies older than 30 days and keep deleted appointments readable.
 
 The legacy job and this timer both run at 02:00 UTC. Run only one of them: retire the legacy cron line in the same step as enabling the timer, as shown below.
 
@@ -115,5 +115,5 @@ ExecStart=/usr/bin/python3 -I /opt/oriso/mariadb-backup/backup_mariadb.py /etc/r
 
 ## Not covered here
 
-- Off-site copy, 30 daily and 12 weekly retention and the monthly restore test (#533, #282): a separate change.
+- Off-site copy and the monthly restore test (#533, #282): see [offsite-backup.md](offsite-backup.md). MariaDB runs are kept 30 days with no weekly runs (ADR-042); MongoDB and PostgreSQL keep 30 daily and 12 weekly runs.
 - MongoDB and Matrix PostgreSQL: [datastore host backup](datastore-host-backup.md).

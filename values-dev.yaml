@@ -10,9 +10,6 @@
 
 # Gate sign-in traffic on Keycloak's private application readiness check.
 online-counseling-keycloak:
-  keycloakResources:
-    requests: { cpu: 100m, memory: 832Mi }
-    limits: { cpu: "3", memory: 1536Mi }
   keycloakProbes:
     useManagementPort: true
 
@@ -61,6 +58,9 @@ global:
     # --enable-metrics=true (live change, verified 2026-11-06); on a cluster whose
     # controller has metrics off the target just stays down.
     externalIngressNginxNamespace: "ingress-nginx"
+    # Cluster-wide Traefik (Helm#667, serves Dev since 2026-12-11) runs with
+    # --metrics.prometheus.entrypoint=metrics on :9100; the collector scrapes it.
+    externalTraefikNamespace: "traefik"
     externalCertManagerNamespace: "cert-manager"
     dbMetrics: true
     webVitals:
@@ -125,6 +125,8 @@ signoz:
     # The central SigNoz stack runs on its own worker (#701): label and NoSchedule
     # taint come from that node group. Apps don't tolerate the taint; the node
     # agent and the CSI node pods tolerate every taint and still run there.
+    # Requests and limits come from the chart defaults (#701), except the
+    # ZooKeeper memory and heap below (#723).
     nodeSelector: &signozNode
       oriso.io/node-role: signoz
     tolerations: &signozTaint
@@ -132,50 +134,27 @@ signoz:
         operator: Equal
         value: signoz
         effect: NoSchedule
-    resources:
-      requests: { cpu: 100m, memory: 128Mi }
-      limits: { cpu: 1, memory: 512Mi }
   clickhouse:
     zookeeper:
       nodeSelector: *signozNode
       tolerations: *signozTaint
-      # ZOO_HEAP_SIZE is 1024 MB; measured peak 1008 MiB.
+      # Measured on Dev, 2026-12-09: 20.7k znodes, 3.4 MB data, 4.6 MB
+      # snapshots, 2 clients. The upstream 1024 MiB heap is fixed (Xms=Xmx),
+      # so the pod held 1137 MiB: 113 MiB of it outside the heap. A 256 MiB
+      # heap plus that overhead fits a 384Mi request.
+      heapSize: 256
       resources:
-        requests: { cpu: 100m, memory: 1Gi }
-        limits: { cpu: 1, memory: 1536Mi }
+        # Memory only: CPU comes from the chart default (#701).
+        requests: { memory: 384Mi }
+        limits: { memory: 512Mi }
     clickhouseOperator:
       nodeSelector: *signozNode
       tolerations: *signozTaint
-      resources:
-        requests: { cpu: 10m, memory: 64Mi }
-        limits: { cpu: 500m, memory: 256Mi }
-      metricsExporter:
-        resources:
-          requests: { cpu: 10m, memory: 32Mi }
-          limits: { cpu: 200m, memory: 128Mi }
-    # Measured on Dev, 2026-11-03: 1.2-2.6 GiB in use, largest healthy merge 486 MiB.
-    # Since trace_log and metric_log stopped (6 Nov), resident memory peaked at
-    # 1.72 GiB (30 Nov) and merges at 655 MiB. ClickHouse caps itself at 90% of
-    # the limit (3.15 GiB here) and refuses work above it instead of being killed.
-    resources:
-      requests:
-        memory: 2Gi
-      limits:
-        memory: 3584Mi
     # The live data claim is 25Gi; the 20Gi default would ask Kubernetes to
     # shrink it, which it refuses (from #620).
     persistence:
       size: 25Gi
     files:
-      # The mark, primary-index and index-mark caches default to 5 GiB each,
-      # more than the whole limit. Live on Dev since 2 Dec 2026 (Helm#583).
-      config.d/97-oriso-cache-size.xml: |
-        <clickhouse>
-            <!-- Dev: caches sized for a 3.5Gi container, not the 5 GiB defaults. -->
-            <mark_cache_size>536870912</mark_cache_size>
-            <primary_index_cache_size>268435456</primary_index_cache_size>
-            <index_mark_cache_size>268435456</index_mark_cache_size>
-        </clickhouse>
       # Apply per installation so the operator reconciles the changed files.
       # Layered Pre-Dev inherits the policy. Later files may disable a writer.
       config.d/98-oriso-system-log-retention.xml: |
@@ -219,6 +198,14 @@ signoz:
         <clickhouse>
           <trace_log remove="1"/>
         </clickhouse>
+      # Measured on Dev, 2026-11-26: system.zookeeper_log held 3.8 GB within its
+      # 3-day TTL (32 M rows a day) and pushed the system logs past the 10 GiB
+      # budget (#519). No query in the retained system.query_log window reads it.
+      # The bundled operator config turns it on; ClickHouse's own default is off.
+      config.d/99-oriso-disable-zookeeper-log.xml: |
+        <clickhouse>
+          <zookeeper_log remove="1"/>
+        </clickhouse>
     nodeSelector: *signozNode
     tolerations: *signozTaint
   telemetryStoreMigrator:
@@ -229,10 +216,6 @@ signoz:
     signalBackup:
       enabled: false
   otelCollector:
-    # 1Gi as in #437: memory_limiter takes 80% of it. Dev's hand-kept values lacked it.
-    resources:
-      requests: { cpu: 100m, memory: 512Mi }
-      limits: { cpu: 2, memory: 1Gi }
     ports:
       otlp-e2e:
         enabled: true
@@ -247,24 +230,15 @@ signoz:
     enabled: true
     nodeSelector: *signozNode
     tolerations: *signozTaint
-    resources:
-      requests: { cpu: 25m, memory: 128Mi }
-      limits: { cpu: 500m, memory: 512Mi }
 
 # Node agent (pod logs, host and kubelet metrics) and cluster collector.
 signozCollector:
-  resources:
-    requests: { cpu: 100m, memory: 256Mi }
-    limits: { cpu: 500m, memory: 512Mi }
   enabled: true
   clusterName: "oriso-dev"
   clusterNodeSelector: *signozNode
   clusterTolerations: *signozTaint
 
 healthDashboard:
-  resources:
-    requests: { cpu: 10m, memory: 96Mi }
-    limits: { cpu: 500m, memory: 192Mi }
   ingress:
     enabled: true
     # Public status page on Dev (product decision 25 Nov 2026); the operator
@@ -276,12 +250,9 @@ healthDashboard:
     authSecret: "health-dashboard-basic-auth"
 
 storybook:
-  resources:
-    requests: { cpu: 10m, memory: 32Mi }
-    limits: { cpu: 500m, memory: 128Mi }
   enabled: true
   image: "ghcr.io/openresilienceinitiative/oriso-storybook:dev"
-  adminImage: "ghcr.io/openresilienceinitiative/oriso-storybook:dev"
+  adminImage: "ghcr.io/openresilienceinitiative/oriso-admin-storybook:dev"
   imagePullSecrets:
     - name: registry-secret
   ingress:
@@ -291,9 +262,6 @@ storybook:
 
 # Spring "dev" profile for the backend services (verbose errors, dev wiring).
 agencyService:
-  resources:
-    requests: { cpu: 100m, memory: 768Mi }
-    limits: { cpu: 3, memory: 1280Mi }
   springProfilesActive: "dev"
   liquibaseContexts: "seed"
 tenantService:
@@ -305,27 +273,51 @@ tenantService:
     from: "2026-11-07T00:00:00"
     to: "2026-11-07T23:59:59"
 consultingTypeService:
-  resources:
-    requests: { cpu: 100m, memory: 704Mi }
-    limits: { cpu: 3, memory: 1Gi }
+  springProfilesActive: "dev"
   liquibaseContexts: "seed"
   # Frontend#1979 (OBP 2.1 #101): e-mail notification settings are QA'd on Dev.
   # values-pre-dev.yaml clears it again; prod keeps the value stored in MongoDB.
   # enableDeviceDehydration: ORISO-Frontend#2637, pairs with matrix.dehydratedDevices.
   releaseToggleOverrides: "enableNewNotifications=true,enablePracticeArea=true,enableDeviceDehydration=true"
 userService:
-  # Requests and limits: pod metrics 23-30 Nov 2026 (#583); JVM limits leave room above MaxRAMPercentage=75.
+  # The old 1536Mi/2Gi came from pod metrics (#583) that measured G1's idle
+  # young generation, not the live set (155-203 MB over 10 days in SigNoz).
+  # Below a 1792 MiB limit the JVM picks SerialGC on its own; name it so the
+  # choice is visible. Tenant/Agency/ConsultingType already run SerialGC with
+  # 98-180 MB of heap in RAM. Pre-Dev inherits this. Verify RSS and GC pauses
+  # after the Dev deploy (#724).
+  jvm:
+    toolOptions: "-Xmx640m -XX:+UseSerialGC"
+    mallocArenaMax: "2"
   resources:
-    requests: { cpu: 100m, memory: 1536Mi }
-    limits: { cpu: 3, memory: 2Gi }
+    # Memory only: CPU comes from the chart default, with no CPU limit (#701).
+    requests: { memory: 896Mi }
+    limits: { memory: 1280Mi }
   springProfilesActive: "dev"
   # UserService#1845: digital group appointments only for the Springfield test
   # tenant (2), for the live call test. Keep it empty on every other environment.
   calendarGroups:
     matrixIdentityTenants: "2"
+  # UserService#1880 (ADR-042): live on Dev since 12 Dec 2026. Both Secrets exist
+  # outside Helm (runbooks/personal-reminder-claims.md,
+  # runbooks/appointment-encryption-master-key.md). One-way: once rows are sealed,
+  # never switch encryption off again.
+  personalReminders:
+    opaqueClaims: true
+    existingSecret:
+      name: userservice-reminder-hmac
+  appointmentEncryption:
+    enabled: true
+    readersReady: true
+    existingSecret:
+      name: userservice-appointment-key
   # Dev mailbox QA explicitly exercises all seven App mail languages. This is
   # not human language approval and must not be copied to production values.
   emailAllowUnreviewedLocales: true
+  # Reisen on Dev (ORISO-Admin#1737): pairs with admin.journeysEnabled. Was set by
+  # hand on the cluster before and lost on a re-render; declared here so it stays.
+  erstantwort:
+    journeyFirstReplyEnabled: true
 
   # ADR-018 Global Support Access stays off here. Release 1 is exercised on Pre-Dev only; dev is
   # the stable QA environment and must not gain a new privileged access path ahead of it.
@@ -367,15 +359,8 @@ matrix:
   # throttled: cgroup cpu.stat showed 20,506 throttled periods and 1,737 s
   # throttled against 1,337 s of CPU used. /livekit/jwt/sfu/get timed out
   # while it waited on Synapse, and 1:1 calls failed with "Call service
-  # unavailable (503)". Dev was raised by hand with kubectl set resources;
-  # this keeps the value across helm upgrades. Memory stays at the default.
-  resources:
-    requests:
-      cpu: 500m
-      memory: 512Mi
-    limits:
-      cpu: 1500m
-      memory: 1Gi
+  # unavailable (503)". The chart default now has no Synapse CPU limit
+  # (Helm #701), so Dev needs no override.
   # Stale Matrix devices on Dev (ORISO-Helm#628). On 2026-11-21, 114 users held
   # 2,706 devices (p90 74, max 310; 1,169 unseen for 7+ days), mostly fresh E2E
   # browser profiles and the UserService admin login. Each E2EE key goes to every
@@ -415,14 +400,6 @@ matrix:
       perSecond: 5
       burstCount: 100
 matrixrtcAuth:
-  gateway:
-    resources:
-      requests: { cpu: 10m, memory: 96Mi }
-      limits: { cpu: 500m, memory: 192Mi }
-  upstream:
-    resources:
-      requests: { cpu: 10m, memory: 32Mi }
-      limits: { cpu: 200m, memory: 128Mi }
   membershipReaderUserId: "@matrixrtc-auth:matrix.oriso.org"
 
 # Remove a person whose call access ends (moderator ban, revoked guest seat;
@@ -456,45 +433,24 @@ mediaScanner:
     - "audio/webm"
     - "video/webm"
 
-addonService:
-  resources:
-    requests: { cpu: 50m, memory: 640Mi }
-    limits: { cpu: 2, memory: 1Gi }
-
-frontend:
-  resources:
-    requests: { cpu: 50m, memory: 128Mi }
-    limits: { cpu: 1, memory: 256Mi }
-
-elementCall:
-  resources:
-    requests: { cpu: 10m, memory: 16Mi }
-    limits: { cpu: 200m, memory: 64Mi }
+# Reisen editor in Funktionszugriff on Dev (ORISO-Admin#1737). Was set by hand on the
+# cluster and lost when the chart re-rendered the Admin; declared here so it stays.
+admin:
+  journeysEnabled: true
 
 livekit:
-  resources:
-    requests: { cpu: 200m, memory: 128Mi }
-    limits: { cpu: 3, memory: 512Mi }
-
-online-counseling-mongodb:
-  resources:
-    requests: { cpu: 150m, memory: 512Mi }
-    limits: { cpu: 2, memory: 1Gi }
-
-online-counseling-rabbitmq:
-  resources:
-    requests: { cpu: 50m, memory: 160Mi }
-    limits: { cpu: 1, memory: 384Mi }
-
-online-counseling-redis:
-  resources:
-    requests: { cpu: 50m, memory: 32Mi }
-    limits: { cpu: 500m, memory: 256Mi }
-  exporterResources:
-    requests: { cpu: 10m, memory: 16Mi }
-    limits: { cpu: 100m, memory: 64Mi }
-
-nginxController:
-  resources:
-    requests: { cpu: 100m, memory: 160Mi }
-    limits: { cpu: "1", memory: 512Mi }
+  # Helm#289: the pin lives here too, because deploys that use this overlay load
+  # the operator's own, git-ignored values.yaml (tag-only before Helm#289) first.
+  # This overlay therefore owns livekit.image: a LiveKit set in values.yaml is
+  # overridden. Keep it equal to values.yaml.default; tests/render_livekit_rtc_test.py
+  # checks it. Live Dev's `helm deploy.txt` loads no overlay (see the runbook).
+  image: "docker.io/livekit/livekit-server:v1.13.11@sha256:25cd902de7cacbd5f1f779f6a6ac1eae20ba8f56b0935934ce6b0ab80d1e3d20"
+  # Helm#627: advertise only the public interface and use one UDP port. eth0 is
+  # the public, default-route interface on every Dev node (checked 2026-12-06).
+  # Roll out only after the Hetzner firewall allows inbound UDP 7882 to the workers.
+  rtc:
+    udpPort: 7882
+    interfaces: [eth0]
+  # Helm#627 CPU profile only. The node firewall drops TCP 6060 from outside
+  # (checked 2026-12-06); set back to 0 once the profile is captured.
+  debugHandlerPort: 6060

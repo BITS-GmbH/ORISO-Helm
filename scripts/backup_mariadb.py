@@ -21,6 +21,8 @@ import zlib
 
 
 SYSTEM_SCHEMAS = {"information_schema", "mysql", "performance_schema", "sys"}
+# An ext4 volume's lost+found folder in the datadir root, listed by SHOW DATABASES; not a schema.
+FILESYSTEM_ENTRIES = {"#mysql50#lost+found"}
 SCHEMA_NAME = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_$-]*")
 SHA256 = re.compile(r"[0-9a-f]{64}")
 ENCRYPTED_EXTENSION = ".sql.gz.age"
@@ -70,9 +72,9 @@ def stream_dump(command, filename, write, deadline, timeout):
             wrote_data = True
         code = dump.wait(timeout=max(0, deadline - monotonic()))
         if code:
-            raise RuntimeError(f"MariaDB dump for {filename} failed with exit status {code}")
+            raise RuntimeError(f"Dump for {filename} failed with exit status {code}")
         if not wrote_data:
-            raise RuntimeError(f"MariaDB dump for {filename} was empty")
+            raise RuntimeError(f"Dump for {filename} was empty")
 
 
 def read_age_command(recipients_file):
@@ -94,7 +96,7 @@ def read_age_command(recipients_file):
     return command
 
 
-def save_encrypted_dump(command, path, age_command, deadline, timeout):
+def save_encrypted_dump(command, path, age_command, deadline, timeout, compressed=False):
     try:
         with path.open("xb") as ciphertext, managed_process(
             age_command, stdin=subprocess.PIPE, stdout=ciphertext,
@@ -114,14 +116,17 @@ def save_encrypted_dump(command, path, age_command, deadline, timeout):
                         continue
                     except BrokenPipeError as error:
                         raise RuntimeError(
-                            f"age exited before encrypting the complete MariaDB dump for {path.name}",
+                            f"age exited before encrypting the complete dump for {path.name}",
                         ) from error
 
+            # A compressed dump is already gzip; only plain output is gzipped here.
+            pack = bytes if compressed else compressor.compress
             stream_dump(
-                command, path.name, lambda block: write_compressed(compressor.compress(block)),
+                command, path.name, lambda block: write_compressed(pack(block)),
                 deadline, timeout,
             )
-            write_compressed(compressor.flush())
+            if not compressed:
+                write_compressed(compressor.flush())
             selector.unregister(age.stdin)
             age.stdin.close()
             code = age.wait(timeout=max(0, deadline - monotonic()))
@@ -130,13 +135,16 @@ def save_encrypted_dump(command, path, age_command, deadline, timeout):
             if not os.fstat(ciphertext.fileno()).st_size:
                 raise RuntimeError(f"age produced no ciphertext for {path.name}")
     except subprocess.TimeoutExpired as error:
-        raise RuntimeError(f"MariaDB dump and age for {path.name} timed out after {timeout} seconds") from error
+        raise RuntimeError(f"Dump and age for {path.name} timed out after {timeout} seconds") from error
 
 
-def save_dump(command, path, timeout, age_command=None):
+def save_dump(command, path, timeout, age_command=None, compressed=False):
     deadline = monotonic() + timeout
     if age_command:
-        save_encrypted_dump(command, path, age_command, deadline, timeout)
+        save_encrypted_dump(command, path, age_command, deadline, timeout, compressed)
+    elif compressed:
+        with path.open("xb") as output:
+            stream_dump(command, path.name, output.write, deadline, timeout)
     else:
         with gzip.open(path, "xb") as output:
             stream_dump(command, path.name, output.write, deadline, timeout)
@@ -239,7 +247,7 @@ def backup(kubernetes, output_root, dump_timeout, age_command=None):
     )
     schemas = [
         name for name in listed_schemas.splitlines()
-        if name and name.casefold() not in SYSTEM_SCHEMAS
+        if name and name.casefold() not in SYSTEM_SCHEMAS and name not in FILESYSTEM_ENTRIES
     ]
     if not schemas:
         raise RuntimeError("MariaDB returned no application schemas")
