@@ -153,7 +153,7 @@ class NamespaceIngressPolicyTest(unittest.TestCase):
         cls.documents = render(*ADDON, *ENABLED)
         cls.policies = policies(cls.documents)
         cls.pods = pods(cls.documents)
-        cls.baseline = policies(render(*ADDON))
+        cls.baseline = policies(render(*ADDON, "--set", "networkPolicies.namespaceIngress.enabled=false"))
 
     def labels(self, workload):
         return self.pods[workload][0]
