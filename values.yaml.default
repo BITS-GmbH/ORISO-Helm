@@ -484,6 +484,19 @@ matrixrtcAuth:
   bootstrap:
     enabled: true
     backoffLimit: 6
+  # Daily use of the membership-reader token, so Synapse keeps its device while
+  # no call happens (matrix.deleteStaleDevicesAfter deletes unseen devices and
+  # their tokens). The CronJob fails when the token is revoked. A missing block
+  # means on with these defaults. Keep it on while deleteStaleDevicesAfter is set.
+  membershipTokenKeepalive:
+    enabled: true
+    # Daily, cluster time zone. Must run more often than deleteStaleDevicesAfter.
+    schedule: "17 4 * * *"
+    # Empty uses elementCall.healthcheckImage, the digest-pinned curl image.
+    image: ""
+    resources:
+      requests: { cpu: 10m, memory: 16Mi }
+      limits: { cpu: 100m, memory: 32Mi }
   existingSecret:
     name: "matrixrtc-auth-secrets"
     membershipTokenKey: "matrix-membership-token"
