@@ -173,7 +173,10 @@ data:
   USER_ANONYMOUS_DEACTIVATEWORKFLOW_PERIODMINUTES: "360"
   MAIL_SERVICE_API_MAILS_SEND: "http://mailservice.{{ .Release.Namespace }}:8080/mails/send"
   MULTITENANCY_ENABLED: {{ .Values.global.multitenancyEnabled | quote }}
-  FEATURE_TOPICS_ENABLED: {{ .Values.global.topicsEnabled | quote }}
+  {{- /* Fixed: topics are always on (ORISO-Frontend#2926). Kept for images that still read
+  feature.topics.enabled; drop once none can run. A template comment, so the rendered ConfigMap
+  and its checksum stay unchanged and no pod rolls for it. */}}
+  FEATURE_TOPICS_ENABLED: "true"
   FEATURE_DEMOGRAPHICS_ENABLED: {{ .Values.global.demographicsEnabled | quote }}
   TENANT_SERVICE_API_URL: "http://tenantservice.{{ .Release.Namespace }}:8081"
   # 2fa — value-driven so the OTP posture can differ per environment (dev vs
