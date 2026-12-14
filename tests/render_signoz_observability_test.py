@@ -179,7 +179,8 @@ def check_platform_alerts() -> None:
     assert {"name": "ORISO_PLATFORM_ALERTS_ENABLED", "value": "true"} in env
     for options, expected in (
         ({"environment": "pre-dev"}, "platform alerts require Dev"),
-        ({"environment": "prod"}, "platform alerts require Dev"),
+        # "prod" would hit the production collector guard first (Helm#497).
+        ({"environment": "staging"}, "platform alerts require Dev"),
         ({"collector_enabled": False}, "named Kubernetes collector"),
         ({"cluster_name": ""}, "named Kubernetes collector"),
         ({"enabled": False}, "managed observability"),

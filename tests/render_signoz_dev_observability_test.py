@@ -380,11 +380,28 @@ def assert_dev_alias(
             }},
         },
         {
-            "global": {"observability": {"deploymentEnvironment": "production", "e2eTraceIngest": {"enabled": False}}},
-            "signoz": {"otelCollector": {
-                "additionalEnvs": {"ORISO_DEPLOYMENT_ENVIRONMENT": "production"},
-                "ports": {"otlp-e2e": {"enabled": False}},
+            # Helm#497: production refuses a running standard-mode collector and
+            # the OTLP gateway, so the Dev producers stay off in this render.
+            "global": {"observability": {
+                "deploymentEnvironment": "production",
+                "e2eTraceIngest": {"enabled": False},
+                "otlpEnabled": False,
+                "autoEnableWithSignoz": False,
+                "appMetrics": False,
+                "dbMetrics": False,
+                "webVitals": {"enabled": False},
             }},
+            "signozCollector": {"enabled": False},
+            "signoz": {
+                "orisoObservability": {"enabled": False},
+                "signoz-otel-gateway": {"enabled": False},
+                "otelCollector": {
+                    "replicaCount": 0,
+                    "ingress": {"enabled": False},
+                    "additionalEnvs": {"ORISO_DEPLOYMENT_ENVIRONMENT": "production"},
+                    "ports": {"otlp-e2e": {"enabled": False}},
+                },
+            },
         },
         {
             "global": {"domainName": "predev.oriso.org", "observability": {"e2eTraceIngest": {"enabled": False}}},

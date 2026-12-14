@@ -38,7 +38,7 @@ URL. Fail fast when the env var is missing or still points at another domain
 {{- $hostname := lower (trimSuffix "." (first (splitList ":" $collectorHost))) -}}
 {{- $usesBundledCollector := or (eq $hostname $service) (eq $hostname $namespacedService) (eq $hostname (printf "%s.svc" $namespacedService)) (hasPrefix (printf "%s.svc." $namespacedService) $hostname) -}}
 {{- if or (and $observabilityEnabled $usesBundledCollector) $collectorEnabled (get $webVitals "enabled") (dig "ingress" "enabled" false $bundledCollector) -}}
-{{- fail "The bundled SigNoz collector has zero replicas. Set signoz.otelCollector.replicaCount to a positive number before enabling its producers or routes. For Java export alone, global.observability.otlpCollectorHost can point to an independent collector." -}}
+{{- fail "The bundled SigNoz collector has zero replicas. Set signoz.otelCollector.replicaCount to a positive number before enabling its producers or routes. In production only Java export is supported, through signoz.otelCollector.privateOtlp.enabled=true with a reviewed policy; browser metrics, the infrastructure collector and the collector ingress stay off (Helm#497). For Java export alone, global.observability.otlpCollectorHost can point to an independent collector." -}}
 {{- end -}}
 {{- end -}}
 {{- $managed := get $signoz "orisoObservability" | default dict -}}

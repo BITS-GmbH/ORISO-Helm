@@ -17,6 +17,7 @@ from render_required_public_urls_test import (
     rendered,
 )
 from render_signoz_k8s_infra_test import env_by_name, find
+from render_signoz_private_otlp_test import BODY_LIMIT, POLICY, SENDER_LABELS
 
 RELEASE = "required-public-urls"
 UI = f"{RELEASE}-signoz"
@@ -47,6 +48,23 @@ def render_process(overlay=PROD_OVERLAY, *settings, inherited_values=None):
         "--set", "signoz.enabled=true",
         *settings,
     )
+
+
+PRIVATE_OTLP = {"signoz": {"otelCollector": {"privateOtlp": {
+    "enabled": True,
+    "producerMatchLabels": [SENDER_LABELS],
+    "maxRequestBytes": BODY_LIMIT,
+    "policy": POLICY,
+}}}}
+STANDARD_MODE_REFUSAL = "A running SigNoz collector in production requires signoz.otelCollector.privateOtlp.enabled=true"
+
+
+def private_otlp_file():
+    """Synthetic private OTLP policy; a running production collector needs one (Helm#497)."""
+    file = NamedTemporaryFile(mode="w", suffix=".yaml", encoding="utf-8")
+    yaml.safe_dump(PRIVATE_OTLP, file)
+    file.flush()
+    return file
 
 
 def render(overlay=PROD_OVERLAY, *settings, inherited_values=None):
@@ -139,11 +157,21 @@ class SigNozExposureDefaults(unittest.TestCase):
             yaml.safe_dump(lower, inherited)
             inherited.flush()
             self.assert_private_preparation(render(inherited_values=inherited.name))
-            docs = render(
-                PROD_OVERLAY,
+            infrastructure = (
                 "--set", "signoz.otelCollector.replicaCount=1",
                 "--set", "signozCollector.enabled=true",
                 "--set-string", "signozCollector.clusterName=production-render",
+            )
+            # The infrastructure collector needs a running standard-mode
+            # collector, which production refuses (Helm#497).
+            process = render_process(PROD_OVERLAY, *infrastructure, inherited_values=inherited.name)
+            self.assertNotEqual(process.returncode, 0)
+            self.assertIn(STANDARD_MODE_REFUSAL, process.stderr)
+            # The production overlay still drops the inherited Dev receivers;
+            # a non-production label lets that part of the overlay render.
+            docs = render(
+                PROD_OVERLAY, *infrastructure,
+                "--set-string", "global.observability.deploymentEnvironment=receiver-check",
                 inherited_values=inherited.name,
             )
             config = configmap_data(docs, f"{RELEASE}-k8s-infra-otel-deployment")
@@ -170,11 +198,50 @@ class SigNozExposureDefaults(unittest.TestCase):
                 self.assertNotEqual(process.returncode, 0)
                 self.assertIn("bundled SigNoz collector has zero replicas", process.stderr)
 
+    def test_production_refuses_a_running_collector_without_redaction(self):
+        for settings in (
+            ("--set", "signoz.otelCollector.replicaCount=1"),
+            ("--set", "signoz.otelCollector.autoscaling.enabled=true"),
+            ("--set", "signoz.otelCollector.autoscaling.enabled=true",
+             "--set", "signoz.otelCollector.autoscaling.keda.enabled=true"),
+            ("--set", "global.observability.otlpEnabled=true", "--set", "signoz.otelCollector.replicaCount=2"),
+            # An empty replicas field makes Kubernetes start one replica.
+            ("--set", "signoz.otelCollector.replicaCount=null"),
+            # Other spellings of the production label are guarded too.
+            ("--set-string", "global.observability.deploymentEnvironment=Production",
+             "--set", "signoz.otelCollector.replicaCount=1"),
+            ("--set-string", "global.observability.deploymentEnvironment= prod ",
+             "--set", "signoz.otelCollector.replicaCount=1"),
+        ):
+            with self.subTest(settings=settings):
+                process = render_process(PROD_OVERLAY, *settings)
+                self.assertNotEqual(process.returncode, 0)
+                self.assertIn(STANDARD_MODE_REFUSAL, process.stderr)
+                self.assertIn("Helm#497", process.stderr)
+
+    def test_production_refuses_the_otlp_gateway(self):
+        # Helm enables the subchart for any condition that is not boolean false.
+        for settings in (
+            ("--set", "signoz.signoz-otel-gateway.enabled=true"),
+            ("--set", "signoz.signoz-otel-gateway.enabled=null"),
+            ("--set", "signoz.signoz-otel-gateway.enabled=0"),
+            ("--set-string", "signoz.signoz-otel-gateway.enabled="),
+            ("--set", "signoz.signoz-otel-gateway=null"),
+        ):
+            with self.subTest(settings=settings):
+                process = render_process(PROD_OVERLAY, *settings)
+                self.assertNotEqual(process.returncode, 0)
+                self.assertIn("signoz-otel-gateway.enabled must be false in production", process.stderr)
+
     def test_explicit_local_export_and_receiver_keep_ingress_off(self):
-        docs = render(
-            PROD_OVERLAY, "--set", "global.observability.otlpEnabled=true",
-            "--set", "signoz.otelCollector.replicaCount=1",
-        )
+        # The synthetic policy admits only its rehearsal sender; a real
+        # activation lists the Java services' labels in producerMatchLabels.
+        with private_otlp_file() as private:
+            docs = render(
+                PROD_OVERLAY, "-f", private.name,
+                "--set", "global.observability.otlpEnabled=true",
+                "--set", "signoz.otelCollector.replicaCount=1",
+            )
         self.assert_export_flags(docs, "true")
         self.assertEqual(find(docs, "Deployment", COLLECTOR)["spec"]["replicas"], 1)
         self.assertEqual(list(signoz_ingresses(docs)), [])

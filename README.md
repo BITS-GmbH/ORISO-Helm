@@ -280,12 +280,20 @@ Argo CD Sync hook for the ClickHouse migration. Use the
 before enabling SigNoz or changing its migration image.
 
 After the activation requirements are verified, local Java export needs
-`global.observability.otlpEnabled=true` and a positive
-`signoz.otelCollector.replicaCount`. An explicitly configured independent
-`global.observability.otlpCollectorHost` can receive Java export with the
-bundled collector still dormant. Local infrastructure and browser producers
-require a running bundled collector. Browser metrics also require the dedicated
-`signoz.otelCollector.ports.otlp-rum.enabled` Service port.
+`global.observability.otlpEnabled=true`, a positive
+`signoz.otelCollector.replicaCount` and the private OTLP mode
+(`signoz.otelCollector.privateOtlp.enabled=true`) with a reviewed filter and
+transform policy whose producer labels include the Java services. The chart
+refuses a running production collector in the standard mode, because its
+traces, metrics and logs pipelines do not redact anything, and it refuses the
+SigNoz OTLP gateway in production
+([Helm#497](https://github.com/OpenResilienceInitiative/ORISO-Helm/issues/497)).
+The private mode does not accept the infrastructure collector or browser
+metrics, so those producers stay off in production. An explicitly configured
+independent `global.observability.otlpCollectorHost` can receive Java export
+with the bundled collector still dormant; the chart cannot check that
+collector, so it must apply an equivalent reviewed redaction policy before
+production export points at it.
 
 Production activation requires a verified privacy pipeline on the current
 collector, retention, backup and restore, and authenticated UI access. The
