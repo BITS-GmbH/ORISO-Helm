@@ -96,7 +96,7 @@ systemctl list-timers 'oriso-offsite-*' --no-pager
      --report ~/restore-test-$(date +%F).md
    ```
 
-3. The script downloads the newest run of each datastore, checks the `SHA256SUMS` receipt, decrypts with `age`, and restores into throwaway containers with the versions that run on Dev (`mariadb:11.0.6`, `mongo:5.0`, `postgres:15-alpine`). The containers have no network. It checks that every MariaDB schema in the run has tables, that MongoDB has collections with documents, and that PostgreSQL has public tables. It removes containers and scratch files, prints a Markdown report and exits 1 on any failure.
+3. The script downloads the newest run of each datastore, checks the `SHA256SUMS` receipt, decrypts with `age`, and restores into throwaway containers with the versions that run on Dev (`mariadb:11.0.6`, `mongo:5.0`, `postgres:15-alpine`). The containers have no network. It checks that every MariaDB schema in the run exists after the restore and has tables unless its dump defines none (Dev keeps the empty `caritas` and `uploadservice` schemas; the report lists them), that MongoDB has collections with documents, and that PostgreSQL has public tables. It removes containers and scratch files, prints a Markdown report and exits 1 on any failure.
 4. Paste the report into [#533](https://github.com/OpenResilienceInitiative/ORISO-Helm/issues/533) as a comment. A failed test is a P1 for the next working day: run the dump and copy jobs by hand and check the journal.
 
 Rehearsals with synthetic data add `--marker mariadb=schema.table --marker mongodb=db.collection --marker matrix-postgres=table`, which makes the test fail unless that marker holds rows.
