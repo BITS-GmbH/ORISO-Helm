@@ -28,13 +28,7 @@ containers:
       readOnlyRootFilesystem: true
       capabilities:
         drop: ["ALL"]
-    resources:
-      requests:
-        cpu: 25m
-        memory: 32Mi
-      limits:
-        cpu: 250m
-        memory: 64Mi
+    resources: {{- include "oriso.jobResources" (dict "root" $ "class" "pythonScript") | nindent 6 }}
     env:
       - name: POD_NAMESPACE
         valueFrom:

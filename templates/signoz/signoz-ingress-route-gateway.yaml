@@ -91,9 +91,7 @@ spec:
             httpGet: {path: /healthz, port: http}
           securityContext:
             {{- include "oriso.containerSecurityContext" (dict "readOnly" true) | nindent 12 }}
-          resources:
-            requests: {cpu: 10m, memory: 32Mi}
-            limits: {memory: 128Mi}
+          resources: {{- include "oriso.resources" (dict "root" $ "name" "signozIngressRouteGateway" "values" (get $ingress "routeGatewayResources")) | nindent 12 }}
           volumeMounts:
             - name: config
               mountPath: /conf

@@ -44,14 +44,20 @@ data:
   IDENTITY_RUNTIME_CLIENT_ID: {{ dig "taskIdentities" "runtime" "clientId" "" .Values.global.keycloak | quote }}
   IDENTITY_RUNTIME_SERVICE_SUBJECT: {{ dig "taskIdentities" "runtime" "serviceSubject" "" .Values.global.keycloak | quote }}
   {{- end }}
-  TOPIC_ENRICHMENT_ENABLED: {{ .Values.agencyService.topicEnrichmentEnabled | quote }}
+  {{- /* Dead: AgencyService never reads it and the Deployment no longer injects it. Kept one
+  release so pods of the previous ReplicaSet (restart during rollout, `kubectl rollout undo`)
+  still find the key their configMapKeyRef names. Remove in the next release. */}}
+  TOPIC_ENRICHMENT_ENABLED: "false"
   KEYCLOAKSERVICE_APP_CLIENTID: {{ .Values.global.keycloak.serviceAppClientId }}
   SPRING_DATASOURCE_URL: "jdbc:mariadb://mariadb.{{ .Release.Namespace }}:3306/agencyservice"
   SPRING_PROFILES_ACTIVE: {{ .Values.agencyService.springProfilesActive }}
   CONSULTING_TYPE_SERVICE_API_URL: "http://consultingtypeservice.{{ .Release.Namespace }}:8080"
   TENANT_SERVICE_API_URL: "http://tenantservice.{{ .Release.Namespace }}:8081"
   MULTITENANCY_ENABLED: {{ .Values.global.multitenancyEnabled | quote }}
-  FEATURE_TOPICS_ENABLED: {{ .Values.global.featureTopicsEnabled | quote }}
+  {{- /* Fixed: topics are always on (ORISO-Frontend#2926). Kept for images that still read
+  feature.topics.enabled; drop once none can run. A template comment, so the rendered ConfigMap
+  and its checksum stay unchanged and no pod rolls for it. */}}
+  FEATURE_TOPICS_ENABLED: "true"
   FEATURE_DEMOGRAPHICS_ENABLED: {{ .Values.global.demographicsEnabled | quote }}
   USER_ADMIN_SERVICE_API_URL: "http://userservice.{{ .Release.Namespace }}:8080"
   FEATURE_APPOINTMENT_ENABLED:  "false"

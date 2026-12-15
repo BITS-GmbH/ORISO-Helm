@@ -144,11 +144,13 @@ clickhouse:
     # clickhouse.zookeeper.resources -- Resources requests and limits for Zookeeper.
     # @section -- Zookeeper Settings
     # @default -- { limits: {}, requests: { memory: "256Mi", cpu: "100m" } }
+    # ORISO (Helm #701): heap 1024MB, Dev p99 1004 MiB / 128m. No CPU limit.
     resources:
-      limits: {}
       requests:
-        memory: 256Mi
-        cpu: 100m
+        memory: 1Gi
+        cpu: 130m
+      limits:
+        memory: 1536Mi
   # clickhouse.namespace -- The namespace to install ClickHouse and `clickhouse-operator` into (defaults to the chart's installation namespace).
   # @section -- ClickHouse Settings
   # @default -- ""
@@ -274,13 +276,15 @@ clickhouse:
   # Ref: http://kubernetes.io/docs/user-guide/compute-resources/
   # @section -- ClickHouse Resources
   # @default -- { requests: { cpu: "100m", memory: "200Mi" } }
+  # ORISO (Helm #701): Dev p99 1923 MiB (working set incl. page cache) / 1.16
+  # cores from merges. No CPU limit (#474). ClickHouse caps itself at 90% of the
+  # memory limit (3.15 GiB) and refuses work above it; the caches below fit it.
   resources:
     requests:
-      cpu: 100m
-      memory: 200Mi
-  #   limits:
-  #     cpu: 2000m
-  #     memory: 4Gi
+      cpu: 1160m
+      memory: 2Gi
+    limits:
+      memory: 3584Mi
 
   # clickhouse.securityContext -- Security context for the ClickHouse node.
   # @section -- ClickHouse Settings
@@ -349,6 +353,10 @@ clickhouse:
     enabled: true
     udf:
       enabled: true
+      # ORISO (Helm #701): copies the histogram binary once.
+      resources:
+        requests: {cpu: 10m, memory: 16Mi}
+        limits: {cpu: 500m, memory: 64Mi}
       image:
         registry: docker.io
         repository: alpine
@@ -471,6 +479,16 @@ clickhouse:
   # @section -- ClickHouse Settings
   # @default -- {}
   files:
+    # ORISO (Helm #701): the mark, primary-index and index-mark caches default to
+    # 5 GiB each, more than the whole 3584Mi limit. Content kept byte-identical
+    # to the file running on Dev since 2 Dec 2026 so Dev does not restart for it.
+    config.d/97-oriso-cache-size.xml: |
+      <clickhouse>
+          <!-- Dev: caches sized for a 3.5Gi container, not the 5 GiB defaults. -->
+          <mark_cache_size>536870912</mark_cache_size>
+          <primary_index_cache_size>268435456</primary_index_cache_size>
+          <index_mark_cache_size>268435456</index_mark_cache_size>
+      </clickhouse>
     config.d/formatting.xml: |
       <clickhouse>
         <logger>
@@ -525,6 +543,10 @@ clickhouse:
     # clickhouse.clickhouseOperator.name -- Name of the component.
     # @default -- "operator"
     name: operator
+    # ORISO (Helm #701): Dev p99 32 MiB / 4m, peak 44 MiB / 188m.
+    resources:
+      requests: {cpu: 10m, memory: 32Mi}
+      limits: {cpu: 300m, memory: 64Mi}
     # clickhouse.clickhouseOperator.version -- Version of the operator.
     # @default -- "0.21.2"
     version: 0.21.2
@@ -669,6 +691,10 @@ clickhouse:
       # clickhouse.clickhouseOperator.metricsExporter.name -- Name of the component.
       # @default -- "metrics-exporter"
       name: metrics-exporter
+      # ORISO (Helm #701): Dev p99 12 MiB / 1m.
+      resources:
+        requests: {cpu: 10m, memory: 32Mi}
+        limits: {cpu: 100m, memory: 64Mi}
       # clickhouse.clickhouseOperator.metricsExporter.service -- Metrics Exporter service configuration.
       # @section -- ClickHouse Operator Metrics
       service:
@@ -968,13 +994,14 @@ signoz:
   # Ref: http://kubernetes.io/docs/user-guide/compute-resources/
   # @section -- SigNoz
   # @default -- '{ requests: { cpu: "100m", memory: "100Mi" } }'
+  # ORISO (Helm #701): Dev p99 80 MiB / 6m.
   resources:
     requests:
-      cpu: 100m
-      memory: 100Mi
-  #   limits:
-  #     cpu: 750m
-  #     memory: 1000Mi
+      cpu: 10m
+      memory: 96Mi
+    limits:
+      cpu: "1"
+      memory: 512Mi
 
   # signoz.priorityClassName -- Priority class for the SigNoz pods.
   # @section -- SigNoz
@@ -1066,7 +1093,10 @@ telemetryStoreMigrator:
   # telemetryStoreMigrator.resources -- Resource requests and limits for all migrator containers.
   # @section -- Telemetry Store Migrator
   # @default -- {}
-  resources: {}
+  # ORISO (Helm #701): runs on upgrade only (also the collector's `check` init).
+  resources:
+    requests: {cpu: 50m, memory: 128Mi}
+    limits: {cpu: "1", memory: 512Mi}
   # telemetryStoreMigrator.podSecurityContext -- Security context for the migration Pod.
   # @section -- Telemetry Store Migrator
   podSecurityContext:
@@ -1535,13 +1565,15 @@ otelCollector:
   # Ref: http://kubernetes.io/docs/user-guide/compute-resources/
   # @section -- Otel Collector
   # @default -- { requests: { cpu: "100m", memory: "200Mi" } }
+  # ORISO (Helm #701): Dev p99 376 MiB / 187m. The 1Gi limit is #437
+  # (memory_limiter at 80%); the 1.8 GiB peak on 30 Nov was a symptom.
   resources:
     requests:
-      cpu: 100m
-      memory: 200Mi
-  #   limits:
-  #     cpu: "1"
-  #     memory: 2Gi
+      cpu: 190m
+      memory: 384Mi
+    limits:
+      cpu: "2"
+      memory: 1Gi
 
   # otelCollector.priorityClassName -- Priority class for the Otel Collector pods.
   # @section -- Otel Collector

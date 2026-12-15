@@ -7,7 +7,7 @@
 | Target | the existing Hetzner Storage Box (EU), in its own sub-account and folder for Dev |
 | Scope | MariaDB, MongoDB, Synapse PostgreSQL |
 | Schedule | dumps 02:00–02:40 UTC, copy 03:00 UTC, freshness check 08:00 UTC |
-| Retention | 30 daily and 12 weekly runs on the box |
+| Retention | 30 daily and 12 weekly runs on the box; **MariaDB 30 days, no weekly runs** (ADR-042, per-source `retention` in the configuration) |
 | Encryption | age, two key holders, private keys outside the cluster |
 | Restore test | monthly, by a key holder, with the script below |
 
@@ -16,6 +16,7 @@
 1. The dump jobs ([MariaDB](mariadb-host-backup.md), [MongoDB and PostgreSQL](datastore-host-backup.md)) write age-encrypted runs under `/root/db-backups/<datastore>-helm`.
 2. [`offsite_backup.py push`](../scripts/offsite_backup.py) copies every complete run it does not find on the box. It uploads into a hidden `.partial` folder, checks every file size, writes a `SHA256SUMS` receipt, and only then renames the folder. A broken transfer never looks like a finished run.
 3. After a successful copy it prunes the box to the newest run of each of the last 30 days plus the newest run of each of the last 12 ISO weeks. It refuses to delete more than 60 runs in one go, and it ignores folders with an invalid calendar date or a different datastore prefix. The copy, freshness check and restore use the same datastore boundary.
+   A source can narrow this ladder with its own `retention` (`daily`, `weekly`, `maxAgeDays`). MariaDB uses `{"weekly": 0, "maxAgeDays": 30}`: database backups are kept 30 days (ADR-042, OpenResilienceInitiative/ORISO-UserService#1880), so a deleted appointment is gone for good from the box 30 days after the deletion run. After deploying this script, add that line to `/etc/oriso/offsite-backup.json` on each host (see the example configuration); the next push then prunes the older MariaDB runs. This configuration is in place for Dev only (`remoteBase: oriso-dev`); Staging and Production need the same `retention` line in their own backup configuration. The promise also needs the legacy MariaDB folders on the host gone ([mariadb-host-backup.md](mariadb-host-backup.md)).
 4. Local runs older than 14 days are removed once they are on the box or outside the retention ladder. A run the box does not hold yet is never removed.
 5. [`offsite_backup.py check`](../scripts/offsite_backup.py) fails when a datastore has no run, the newest run is older than 36 hours, or it lacks its receipt or an `.age` file. The unit's result and the archive evidence feed the [backup monitoring checks](#monitor-the-backup-jobs).
 

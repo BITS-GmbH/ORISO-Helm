@@ -69,13 +69,7 @@ spec:
               - pg_isready -U $POSTGRES_USER
           initialDelaySeconds: 5
           periodSeconds: 5
-        resources:
-          limits:
-            cpu: "1"
-            memory: 2Gi
-          requests:
-            cpu: 250m
-            memory: 512Mi
+        resources: {{- include "oriso.resources" (dict "root" $ "name" "matrixPostgres" "values" .Values.matrix.postgresResources) | nindent 10 }}
         securityContext:
           {{- include "oriso.containerSecurityContext" (dict) | nindent 10 }}
         volumeMounts:

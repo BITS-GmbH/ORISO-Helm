@@ -7,6 +7,9 @@ readonly LOG_DIR=/var/log/oriso
 readonly LOCK_FILE=/var/lock/oriso-dev-image-deploy.lock
 readonly RUN_ID="$(date -u +%Y%m%dT%H%M%SZ)"
 readonly RUN_LOG="$LOG_DIR/dev-image-deploy-$RUN_ID.log"
+# A per-service script exits 75 when its branch HEAD image was still not published
+# after the wait (Helm #183). That is a logged skip, not a failure and not a success.
+readonly EXIT_SKIPPED=75
 
 dry_run=false
 if [[ "${1:-}" == "--dry-run" ]]; then
@@ -59,13 +62,18 @@ deploy_service() {
   fi
 
   printf 'START   %-28s\n' "$service"
-  if timeout 12m "$script"; then
+  # 30 min: a service may wait up to 15 min for its HEAD image (Helm #183), verify it,
+  # then allow 5 min for the rollout check, with room for slow registry calls.
+  local status=0
+  timeout 30m "$script" || status=$?
+  if (( status == 0 )); then
     printf 'SUCCESS %-28s\n' "$service"
+  elif (( status == EXIT_SKIPPED )); then
+    printf 'SKIPPED %-28s branch HEAD image not published; still on the previous image\n' "$service" >&2
   else
-    local status=$?
     printf 'FAILED  %-28s exit=%s\n' "$service" "$status" >&2
-    return "$status"
   fi
+  return "$status"
 }
 
 deploy_userservice_then_tenantservice() {
@@ -75,7 +83,12 @@ deploy_userservice_then_tenantservice() {
     return 0
   fi
 
-  if ! deploy_service userservice; then
+  local status=0
+  deploy_service userservice || status=$?
+  if (( status == EXIT_SKIPPED )); then
+    printf 'SKIPPED %-28s UserService was skipped\n' tenantservice >&2
+    return "$EXIT_SKIPPED"
+  elif (( status != 0 )); then
     printf 'SKIPPED %-28s UserService rollout did not succeed\n' tenantservice >&2
     return 1
   fi
@@ -95,7 +108,7 @@ run_wave() {
   local -a pids=()
   local -a services=("$@")
   local failed=0
-  local index service
+  local index service status
 
   printf 'Wave %s: %s\n' "$name" "${services[*]}"
   if "$dry_run"; then
@@ -110,7 +123,11 @@ run_wave() {
     pids+=("$!")
   done
   for index in "${!pids[@]}"; do
-    if ! wait "${pids[$index]}"; then
+    status=0
+    wait "${pids[$index]}" || status=$?
+    if (( status == EXIT_SKIPPED )); then
+      skipped=1
+    elif (( status != 0 )); then
       failed=1
     fi
   done
@@ -118,6 +135,7 @@ run_wave() {
 }
 
 failed=0
+skipped=0
 # Backend services are updated first. The public surfaces follow after their dependencies.
 run_wave backend agencyservice consultingtypeservice userservice+tenantservice livekit-token-service element-call || failed=1
 run_wave surfaces admin frontend health-dashboard status-page storybook-admin storybook-frontend || failed=1
@@ -125,5 +143,9 @@ run_wave surfaces admin frontend health-dashboard status-page storybook-admin st
 if (( failed )); then
   printf 'Dev image deployment finished with failures: %s\n' "$(date -Is)" >&2
   exit 1
+fi
+if (( skipped )); then
+  printf 'Dev image deployment finished with skipped services (see SKIPPED lines): %s\n' "$(date -Is)"
+  exit 0
 fi
 printf 'Dev image deployment finished successfully: %s\n' "$(date -Is)"

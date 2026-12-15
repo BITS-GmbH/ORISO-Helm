@@ -1,0 +1,119 @@
+{{- /*
+Keeps the MatrixRTC membership-reader token alive (Helm#716 review).
+
+The policy gateway uses this stored access token only while a call is joined.
+Synapse marks a device as seen when its token is used and, with
+matrix.deleteStaleDevicesAfter set, deletes devices unseen for that long
+together with their tokens. Without use, a quiet period longer than that limit
+would revoke the token, and every call would then be refused (M_UNKNOWN_TOKEN)
+while all pods look healthy. Once a day this job calls /account/whoami with the
+token: Synapse records every authenticated request in devices.last_seen, so the
+device stays. A revoked or unreadable token fails the job (a failed Job in the
+namespace) instead of staying invisible. Rotation: docs/matrixrtc-cutover-runbook.md.
+
+The gateway always renders and always needs this token (from the bootstrap, a
+manual matrixrtcAuth.membershipToken, or one already in the Secret), so the job
+renders with it unless switched off. The block may be missing from an
+installation's own values.yaml; that means on, with the defaults below.
+*/ -}}
+{{- /* Check before `default`: it would turn false or 0 into an empty map and hide the mistake. */ -}}
+{{- $keepalive := .Values.matrixrtcAuth.membershipTokenKeepalive -}}
+{{- if and (not (kindIs "invalid" $keepalive)) (not (kindIs "map" $keepalive)) -}}
+{{- fail "matrixrtcAuth.membershipTokenKeepalive must be a map with enabled and schedule" -}}
+{{- end -}}
+{{- $keepalive = $keepalive | default dict -}}
+{{- $enabled := true -}}
+{{- if hasKey $keepalive "enabled" -}}
+{{- $enabled = get $keepalive "enabled" -}}
+{{- end -}}
+{{- if not (kindIs "bool" $enabled) -}}
+{{- fail "matrixrtcAuth.membershipTokenKeepalive.enabled must be a boolean" -}}
+{{- end -}}
+{{- if $enabled }}
+{{- $schedule := get $keepalive "schedule" | default "17 4 * * *" | toString | trim -}}
+{{- $image := get $keepalive "image" | default .Values.elementCall.healthcheckImage -}}
+{{- $resources := get $keepalive "resources" | default (dict "requests" (dict "cpu" "10m" "memory" "16Mi") "limits" (dict "cpu" "100m" "memory" "32Mi")) }}
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: matrixrtc-membership-token-keepalive
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app.kubernetes.io/name: matrixrtc-membership-token-keepalive
+    app.kubernetes.io/managed-by: {{ .Release.Service | quote }}
+    app.kubernetes.io/instance: {{ .Release.Name | quote }}
+spec:
+  schedule: {{ $schedule | quote }}
+  concurrencyPolicy: Forbid
+  # A missed run (controller down, node drain) is caught up within the hour.
+  startingDeadlineSeconds: 3600
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    metadata:
+      labels:
+        app.kubernetes.io/name: matrixrtc-membership-token-keepalive
+        app.kubernetes.io/instance: {{ .Release.Name | quote }}
+    spec:
+      backoffLimit: 2
+      # Three pods of up to about 110 s of curl retries each.
+      activeDeadlineSeconds: 600
+      template:
+        metadata:
+          labels:
+            app: matrixrtc-membership-token-keepalive
+        spec:
+          automountServiceAccountToken: false
+          restartPolicy: Never
+          securityContext:
+            {{- include "oriso.podSecurityContext" (dict "user" 65532) | nindent 12 }}
+          containers:
+            - name: keepalive
+              image: {{ include "oriso.immutableImage" (list "matrixrtcAuth.membershipTokenKeepalive.image" $image) | quote }}
+              imagePullPolicy: {{ include "oriso.imagePullPolicy" . | quote }}
+              securityContext:
+                {{- include "oriso.containerSecurityContext" (dict) | nindent 16 }}
+              resources:
+                {{- toYaml $resources | nindent 16 }}
+              env:
+                - name: MATRIX_BASE_URL
+                  value: {{ .Values.matrix.matrixApiUrl | quote }}
+                - name: MATRIX_MEMBERSHIP_TOKEN
+                  valueFrom:
+                    secretKeyRef:
+                      name: {{ .Values.matrixrtcAuth.existingSecret.name | quote }}
+                      key: {{ .Values.matrixrtcAuth.existingSecret.membershipTokenKey | quote }}
+              # The token reaches curl on stdin (printf is a shell builtin), so it is
+              # never in a process argument list or in the log. Like every
+              # secretKeyRef variable it is in the container environment.
+              command:
+                - /bin/sh
+                - -ec
+                - |
+                  case "${MATRIX_MEMBERSHIP_TOKEN:-}" in
+                    ""|changeme|pending-bootstrap)
+                      echo "MatrixRTC membership token is not bootstrapped; calls cannot be authorised." >&2
+                      exit 1
+                      ;;
+                  esac
+                  url="${MATRIX_BASE_URL%/}/_matrix/client/v3/account/whoami"
+                  if ! response="$(printf 'Authorization: Bearer %s\n' "$MATRIX_MEMBERSHIP_TOKEN" \
+                      | curl --silent --show-error --max-time 20 --retry 3 --retry-delay 10 \
+                          --retry-connrefused --header @- --write-out '\n%{http_code}' "$url")"; then
+                    echo "Synapse not reachable at $url; the token's device was not marked as seen." >&2
+                    exit 1
+                  fi
+                  status="$(printf '%s\n' "$response" | tail -n 1)"
+                  body="$(printf '%s\n' "$response" | sed '$d' | head -c 300)"
+                  if [ "$status" = "200" ]; then
+                    echo "MatrixRTC membership token is valid; Synapse marked its device as seen: $body"
+                    exit 0
+                  fi
+                  echo "MatrixRTC membership token check failed with HTTP $status: $body" >&2
+                  case "$body" in
+                    *M_UNKNOWN_TOKEN*)
+                      echo "The token is revoked, so every call is refused. Mint a new one (docs/matrixrtc-cutover-runbook.md)." >&2
+                      ;;
+                  esac
+                  exit 1
+{{- end }}

@@ -121,13 +121,7 @@ spec:
                 runAsGroup: 65532
                 capabilities:
                   drop: ["ALL"]
-              resources:
-                requests:
-                  cpu: 15m
-                  memory: 24Mi
-                limits:
-                  cpu: 150m
-                  memory: 96Mi
+              resources: {{- include "oriso.resources" (dict "root" $ "name" "signozDeploymentIdentity" "values" (get $identity "resources")) | nindent 16 }}
               volumeMounts:
                 - name: script
                   mountPath: /opt/oriso/signoz

@@ -24,8 +24,10 @@ jobs:
   validate:
     name: Render, unit, and guardrail tests
     runs-on: ubuntu-latest
-    # Three throwaway Keycloak containers add a few minutes.
-    timeout-minutes: 25
+    # Three throwaway Keycloak containers add a few minutes. The earlier 25
+    # minutes plus the media-scanner EICAR proof's own 15-minute step limit
+    # (a normal run takes about two) gives 40.
+    timeout-minutes: 40
     env:
       PYTHONDONTWRITEBYTECODE: "1"
 
@@ -167,3 +169,17 @@ jobs:
           set -euo pipefail
           bash tests/check-no-bare-ip-servername.sh
           bash tests/guardrail_selftest.sh
+
+      - name: Run real media-scanner EICAR proof (Docker)
+        # ORISO-Helm#672: the Dev scanner pod rebuilt from the rendered chart
+        # (pinned matrix-content-scanner + ClamAV). EICAR is blocked, clean
+        # files pass, a ClamAV outage blocks and is not cached.
+        # A missing Docker fails the step instead of skipping. The step limit
+        # stays above the test's own waits (2x clamd start, scanner start), so
+        # a slow runner fails with the test's ClamAV/scanner logs. It runs
+        # last, so a Docker Hub or ClamAV hiccup never hides the results of the
+        # unrelated contracts and guardrails above.
+        timeout-minutes: 15
+        env:
+          ORISO_REQUIRE_MEDIA_SCANNER_DOCKER: "1"
+        run: python tests/media_scanner_eicar_test.py

@@ -8,7 +8,8 @@
     "remoteBase": "oriso-dev"
   },
   "sources": [
-    {"prefix": "mariadb", "root": "/root/db-backups/mariadb-helm"},
+    {"prefix": "mariadb", "root": "/root/db-backups/mariadb-helm",
+     "retention": {"weekly": 0, "maxAgeDays": 30}},
     {"prefix": "mongodb", "root": "/root/db-backups/mongodb-helm"},
     {"prefix": "matrix-postgres", "root": "/root/db-backups/matrix-postgres-helm"}
   ],

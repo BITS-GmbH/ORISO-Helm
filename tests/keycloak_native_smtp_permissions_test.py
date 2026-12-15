@@ -48,6 +48,7 @@ class NativeSmtpPermissionsTest(unittest.TestCase):
                 "standardFlowEnabled": False, "directAccessGrantsEnabled": False,
                 "fullScopeAllowed": True,
             })
+            shared.grant_admin_api_scope(self.admin, self.client_id(client))
         self.management = self.client_id("realm-management")
         self.smtp_subject = self.subject("smtp-sync")
         role = self.admin("GET", "/clients/" + self.management + "/roles/manage-realm")

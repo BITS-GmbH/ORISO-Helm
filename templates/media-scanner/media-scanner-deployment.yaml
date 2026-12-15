@@ -33,6 +33,12 @@ spec:
         - name: content-scanner
           image: {{ .Values.mediaScanner.image | quote }}
           imagePullPolicy: {{ include "oriso.imagePullPolicy" . | quote }}
+          # The image's ENTRYPOINT already ends in `-c /data/config.yaml`, and
+          # Kubernetes `args` only append to it. argparse opens every `-c` it
+          # sees, so the missing /data file crashed the scanner on start and
+          # every download failed closed (ORISO-Helm#672). Replace the whole
+          # entrypoint instead.
+          command: ["python", "-m", "matrix_content_scanner.mcs"]
           args: ["-c", "/config/config.yaml"]
           ports:
             - containerPort: 8080
@@ -59,8 +65,7 @@ spec:
             {{- end }}
             - name: tmp
               mountPath: /tmp/mcs
-          resources:
-            {{- toYaml .Values.mediaScanner.resources | nindent 12 }}
+          resources: {{- include "oriso.resources" (dict "root" $ "name" "mediaScanner" "values" .Values.mediaScanner.resources) | nindent 12 }}
           readinessProbe:
             httpGet:
               path: /_matrix/media_proxy/unstable/public_key
@@ -96,8 +101,7 @@ spec:
             allowPrivilegeEscalation: false
             capabilities:
               drop: ["ALL"]
-          resources:
-            {{- toYaml .Values.mediaScanner.clamavResources | nindent 12 }}
+          resources: {{- include "oriso.resources" (dict "root" $ "name" "clamav" "values" .Values.mediaScanner.clamavResources) | nindent 12 }}
           readinessProbe:
             tcpSocket:
               port: {{ .Values.mediaScanner.clamavPort }}
@@ -107,6 +111,25 @@ spec:
             initialDelaySeconds: 60
             periodSeconds: 20
             failureThreshold: 10
+          # /init-unprivileged backgrounds clamd and then idles in `tail -f`,
+          # so a dead clamd leaves the container running and the pod NotReady
+          # for good (every download blocked). The liveness probe restarts it.
+          # clamd opens its port only after the signatures are loaded, so the
+          # startup probe gives that up to 10 minutes before liveness applies
+          # (1-CPU limit, and freshclam may test-load an update at the same
+          # time). A restart backs off (CrashLoopBackOff), so a stuck pod does
+          # not hammer the ClamAV CDN.
+          startupProbe:
+            tcpSocket:
+              port: {{ .Values.mediaScanner.clamavPort }}
+            periodSeconds: 10
+            failureThreshold: 60
+          livenessProbe:
+            tcpSocket:
+              port: {{ .Values.mediaScanner.clamavPort }}
+            periodSeconds: 20
+            timeoutSeconds: 5
+            failureThreshold: 6
       volumes:
         - name: config
           configMap:

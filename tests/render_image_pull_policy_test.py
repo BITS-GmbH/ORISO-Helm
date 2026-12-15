@@ -71,11 +71,12 @@ def main() -> None:
 
     assert default_values["matrix"]["image"] == "matrixdotorg/synapse:v1.158.0"
     assert default_values["matrix"]["initImage"] == "busybox:1.38.0"
-    # ORISO-Helm#300: dev pins LiveKit by release tag, not by digest. v1.13.11 is
-    # a fixed release tag (Helm#627), and the immutable-image mechanism this assertion was
-    # written against belongs to the deferred MatrixRTC cutover contract, which
-    # dev deliberately does not carry (see templates/_helpers.tpl).
-    assert default_values["livekit"]["image"] == "docker.io/livekit/livekit-server:v1.13.11"
+    # ORISO-Helm#289 supersedes Helm#300's tag-only pin: LiveKit keeps its readable
+    # release tag (Helm#627) and adds the registry's OCI index digest for it, so a
+    # re-pushed tag cannot change the image a rollout starts.
+    assert default_values["livekit"]["image"] == (
+        "docker.io/livekit/livekit-server:v1.13.11@sha256:25cd902de7cacbd5f1f779f6a6ac1eae20ba8f56b0935934ce6b0ab80d1e3d20"
+    )
 
     assert_pull_policy(render(), "Always")
     assert_pull_policy(

@@ -10,8 +10,9 @@
 {{- if not (and (kindIs "string" $external) (or (eq $external "") (and (le (len $external) 63) (regexMatch "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$" $external)))) }}
 {{- fail "networkPolicies.keycloakIngress.externalNginxNamespace must be a Kubernetes namespace name or empty" }}
 {{- end }}
-{{- if not (or $nginx $external) }}
-{{- fail "networkPolicies.keycloakIngress requires the bundled ingress-nginx controller or an externalNginxNamespace" }}
+{{- $traefik := eq (include "oriso.traefik.enabled" .) "true" }}
+{{- if not (or $nginx $external $traefik) }}
+{{- fail "networkPolicies.keycloakIngress requires the bundled ingress-nginx controller or an externalNginxNamespace (or traefik.enabled)" }}
 {{- end }}
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
@@ -41,6 +42,8 @@ spec:
               app.kubernetes.io/name: ingress-nginx
               app.kubernetes.io/component: controller
         {{- end }}
+        {{- /* Traefik serves /auth too; without this peer sign-in through Traefik times out. */}}
+        {{- include "oriso.traefik.controllerPeer" . | indent 8 }}
         - podSelector:
             matchExpressions:
               - key: app

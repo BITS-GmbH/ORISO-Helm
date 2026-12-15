@@ -946,7 +946,8 @@
       "directAccessGrantsEnabled": false,
       "fullScopeAllowed": false,
       "defaultClientScopes": [
-        "roles"
+        "roles",
+        "kc-admin-api"
       ],
       "optionalClientScopes": []
     },
@@ -967,7 +968,8 @@
       "directAccessGrantsEnabled": false,
       "fullScopeAllowed": false,
       "defaultClientScopes": [
-        "roles"
+        "roles",
+        "kc-admin-api"
       ],
       "optionalClientScopes": []
     }

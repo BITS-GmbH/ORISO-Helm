@@ -22,8 +22,8 @@ from urllib.request import Request, urlopen
 import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
-# Keycloak 26.6.3, pinned by digest.
-IMAGE = "quay.io/keycloak/keycloak@sha256:9b0330756022422149aa6502eb2def8cd47c6e1b000c7c65cdb13e7c0133e992"
+# Keycloak 26.8.2-3 (the ORISO image base since Keycloak#78), pinned by digest.
+IMAGE = "quay.io/keycloak/keycloak@sha256:7e66a96e4739239070aeaf72e4c5decf0f7f682cfc725b9f7ea2b336eaba38b3"
 INSTALLER = ("synthetic-installer", "synthetic-install-test-credential")
 LABEL = "oriso-helm-test=keycloak"
 READY_SECONDS = 300
@@ -79,6 +79,13 @@ def master_admin(base, ssl_context=None):
     return request(base, "POST", "/realms/master/protocol/openid-connect/token",
                    {"grant_type": "password", "client_id": "admin-cli",
                     "username": INSTALLER[0], "password": INSTALLER[1]}, form=True, ssl_context=ssl_context)["access_token"]
+
+
+def grant_admin_api_scope(admin, client_uuid):
+    """Give a synthetic Admin REST caller Keycloak 26.8.2's audience, so 403 still means a role denial (Helm#613)."""
+    scope = [s for s in admin("GET", "/client-scopes") if s["name"] == "kc-admin-api"]
+    assert len(scope) == 1, "the realm needs Keycloak's built-in kc-admin-api scope"
+    admin("PUT", "/clients/" + client_uuid + "/default-client-scopes/" + scope[0]["id"])
 
 
 class KeycloakContainer:

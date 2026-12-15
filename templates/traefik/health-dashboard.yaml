@@ -1,0 +1,67 @@
+{{- /* Traefik twin of templates/health-dashboard/templates/ingress.yaml, which also validates the settings. */ -}}
+{{- $ingress := .Values.healthDashboard.ingress | default dict }}
+{{- if and (eq (include "oriso.traefik.enabled" .) "true") $ingress.enabled }}
+{{- $basicAuth := true }}
+{{- if hasKey $ingress "basicAuth" }}
+{{- $basicAuth = $ingress.basicAuth }}
+{{- end }}
+{{- $ns := default .Release.Namespace .Values.healthDashboard.namespace }}
+{{- $middlewares := list "traefik-health-dashboard-hsts" }}
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: traefik-health-dashboard-hsts
+  namespace: {{ $ns }}
+  labels:
+    {{- include "oriso.traefik.labels" . | nindent 4 }}
+spec:
+  headers:
+    stsSeconds: 31536000
+    stsIncludeSubdomains: true
+    stsPreload: false
+{{- if $basicAuth }}
+{{- $middlewares = append $middlewares "traefik-health-dashboard-auth" }}
+---
+# Same htpasswd Secret as nginx; Traefik reads a Secret with exactly one key.
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: traefik-health-dashboard-auth
+  namespace: {{ $ns }}
+  labels:
+    {{- include "oriso.traefik.labels" . | nindent 4 }}
+spec:
+  basicAuth:
+    secret: {{ $ingress.authSecret | quote }}
+    realm: "HealthDashboard Authentication"
+{{- end }}
+{{- $middlewares = append $middlewares "traefik-health-dashboard-rewrite" }}
+---
+# rewrite-target /$2 on /health(/|$)(.*)
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: traefik-health-dashboard-rewrite
+  namespace: {{ $ns }}
+  labels:
+    {{- include "oriso.traefik.labels" . | nindent 4 }}
+spec:
+  replacePathRegex:
+    regex: "^/health(/|$)(.*)$"
+    replacement: "/$2"
+---
+apiVersion: traefik.io/v1alpha1
+kind: IngressRoute
+metadata:
+  name: {{ include "health-dashboard.fullname" . }}-ingress-traefik
+  namespace: {{ $ns }}
+  labels:
+    {{- include "oriso.traefik.labels" . | nindent 4 }}
+spec:
+  entryPoints:
+    - {{ include "oriso.traefik.entryPoint" (dict "root" . "name" "websecure") }}
+  routes:
+    {{- include "oriso.traefik.route" (dict "root" . "match" (printf "Host(`%s`) && PathRegexp(`^/health(/|$)(.*)`)" .Values.global.domainName) "priority" (include "oriso.traefik.priority" (dict "path" "/health(/|$)(.*)")) "service" (include "health-dashboard.fullname" .) "port" .Values.healthDashboard.service.port "middlewares" $middlewares "bodyLimit" "0") | indent 4 }}
+  tls:
+    secretName: {{ include "oriso.traefik.tlsSecret" . }}
+{{- end }}

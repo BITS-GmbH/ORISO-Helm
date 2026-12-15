@@ -109,8 +109,8 @@ Admin: realm role otp-config-admin; manage-users, view-users, query-users, view-
 Existing view-users composite also yields query-groups; no realm-admin/impersonation grant.
 Clients: confidential, serviceAccountsEnabled, fullScopeAllowed false,
 no direct password grant and no browser/implicit flows. Keep the standard roles scope.
-On runtimes with the built-in kc-admin-api scope, grant it by default only to the
-configured backend admin and SMTP sync clients. The technical client keeps roles only.
+Grant the built-in kc-admin-api scope (Keycloak 26.8.2+) by default only to the
+configured backend admin and SMTP sync clients; the Job stops if the realm lacks it. The technical client keeps roles only.
 Job prepareOnly default false; retireLegacyUsers default false.
 Normal mode rejects missing clients, wrong UUIDs, public/human-flow clients,
 and invalid final grants before legacy retirement.

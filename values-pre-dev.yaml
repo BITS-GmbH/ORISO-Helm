@@ -7,9 +7,14 @@
 #   helm upgrade --install caritas ./ -n caritas --create-namespace \
 #     -f values.yaml -f values-dev.yaml -f values-pre-dev.yaml -f secrets.yaml
 #
+# The first upgrade after the ingress hardening (ORISO-Helm#536) is staged; this
+# command alone is refused until then. See "Ingress hardening" below.
+#
 # Deliberate deltas from Dev: host and public URLs, Matrix identity, SigNoz labels and private UI,
 # no chart-managed Storybook, no dummy data, no release-toggle override, the closed mail-locale gate required by
-# tests/render_pending_mail_locale_optin_test.py, and the Spring profile (see below).
+# tests/render_pending_mail_locale_optin_test.py, the Spring profile (see below), and the
+# bundled controller's ingress hardening with its route migrations (Dev's external controller
+# keeps the same settings in its own configuration).
 #
 # Inherited from Dev, and new on Pre-Dev compared with the old standalone overlay
 # (helm template of both stacks, 2026-10-21):
@@ -57,6 +62,9 @@ networkPolicies:
   # access until Pre-Dev clients and policy enforcement are checked separately.
   clickhouseIngress:
     enabled: false
+  # The default-deny requires every store policy, so it stays off here too (#538).
+  namespaceIngress:
+    enabled: false
 
 signoz:
   clickhouse:
@@ -80,6 +88,11 @@ signoz:
   # Operators use the internal Service over a loopback port-forward (ORISO-Helm#304).
   orisoIngress:
     enabled: false
+    # The browser-metrics route (webVitals, inherited from Dev) goes through the
+    # gateway instead of a snippet (ORISO-Helm#536). On the first deploy, prepare
+    # the gateway before switching: docs/signoz-ingress-route-gateway.md.
+    prepareRouteGateway: true
+    useRouteGateway: true
   otelCollector:
     additionalEnvs:
       ORISO_DEPLOYMENT_ENVIRONMENT: "pre-dev"
@@ -94,6 +107,31 @@ storybook:
   # The two Pre-Dev Storybooks are deployed outside the chart (predev-sync).
   enabled: false
 
+# Ingress hardening (ORISO-Helm#536, Frank's decision of 10 Dec 2026). Pre-Dev
+# runs the chart's bundled controller (the external one exists only on Dev).
+# Final state: no snippet annotations, Secrets readable only in the release
+# namespace. The chart refuses to reach it from the current cluster-wide
+# controller in one upgrade. On the first deploy, stage it and verify each step
+# (docs/ingress-controller-scope.md, docs/ingress-snippet-shutdown.md,
+# docs/signoz-ingress-route-gateway.md, README "Move ingress header ..."):
+#   0. Before any upgrade: every nginx-class Ingress must live in the release
+#      namespace (the scoped controller ignores all others), and the live
+#      controller ConfigMap gets global-allowed-response-headers:
+#      Permissions-Policy and limit-req-status-code: "429"; verify the reload.
+#   1. --set overrides: nginxController.keepBothRbacScopes=true,
+#      nginxController.disableSnippetAnnotations=false,
+#      signoz.orisoIngress.useRouteGateway=false,
+#      matrix.routeServerDiscoveryViaSynapse=false
+#   2. keepBothRbacScopes=true, disableSnippetAnnotations=false
+#   3. keepBothRbacScopes=true (Ingresses outside the chart, such as the
+#      predev-sync Storybook, must carry no snippet by now)
+#   4. no overrides
+nginxController:
+  # Standard Permissions-Policy header and HTTP 429 instead of snippets.
+  useStandardRoutePolicies: true
+  scopeToReleaseNamespace: true
+  disableSnippetAnnotations: true
+
 # Spring profile: Pre-Dev runs "prod" today. Dev runs "dev" (verbose errors, dev
 # wiring). Pre-Dev is reachable from the internet, so switching to "dev" is a team
 # decision; to follow Dev, delete the three springProfilesActive lines below.
@@ -107,7 +145,13 @@ consultingTypeService:
   # tests/render_release_toggle_overrides_test.py: the e-mail notification
   # switch (Frontend#1979) is QA'd on Dev only; Pre-Dev keeps what MongoDB stores.
   releaseToggleOverrides: ""
+# Reisen stay off on Pre-Dev until their rollout there is decided (ORISO-Admin#1737);
+# values-dev.yaml turns both switches on for Dev only.
+admin:
+  journeysEnabled: false
 userService:
+  erstantwort:
+    journeyFirstReplyEnabled: false
   springProfilesActive: "prod"
   # tests/render_pending_mail_locale_optin_test.py requires the unreviewed-locale
   # gate to stay closed in every environment except Dev.
@@ -129,6 +173,9 @@ userService:
 matrix:
   synapseServerName: "predev.oriso.org"
   matrixServerName: "predev.oriso.org"
+  # /.well-known/matrix/server from the Synapse discovery listener instead of a
+  # server-snippet (ORISO-Helm#536). Verify port 8802 before the route switch.
+  routeServerDiscoveryViaSynapse: true
 matrixrtcAuth:
   membershipReaderUserId: "@matrixrtc-auth:predev.oriso.org"
 
@@ -136,3 +183,11 @@ matrixrtcAuth:
 healthDashboard:
   ingress:
     basicAuth: true
+
+livekit:
+  # Helm#289: the pin lives here too, because deploys that use this overlay load
+  # the operator's own, git-ignored values.yaml (tag-only before Helm#289) first.
+  # This overlay therefore owns livekit.image: a LiveKit set in values.yaml is
+  # overridden. Keep it equal to values.yaml.default; tests/render_livekit_rtc_test.py
+  # checks it. Live Dev's `helm deploy.txt` loads no overlay (see the runbook).
+  image: "docker.io/livekit/livekit-server:v1.13.11@sha256:25cd902de7cacbd5f1f779f6a6ac1eae20ba8f56b0935934ce6b0ab80d1e3d20"

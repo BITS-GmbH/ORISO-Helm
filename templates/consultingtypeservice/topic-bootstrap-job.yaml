@@ -30,6 +30,7 @@ spec:
           securityContext:
             {{- include "oriso.containerSecurityContext" (dict) | nindent 12 }}
           image: "{{ $mariadb.imageName }}:{{ $mariadb.imageVersion }}"
+          resources: {{- include "oriso.jobResources" (dict "root" $ "class" "dbClient") | nindent 12 }}
           imagePullPolicy: {{ include "oriso.imagePullPolicy" . | quote }}
           env:
             - name: MYSQL_HOST

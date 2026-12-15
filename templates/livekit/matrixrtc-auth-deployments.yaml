@@ -28,6 +28,7 @@ spec:
         {{- include "oriso.podSecurityContext" (dict "user" 65532) | nindent 8 }}
       initContainers:
         - name: wait-for-matrixrtc-membership-token
+          resources: {{- include "oriso.jobResources" (dict "root" $ "class" "waitLoop") | nindent 12 }}
           securityContext:
             {{- include "oriso.containerSecurityContext" (dict) | nindent 12 }}
           image: {{ include "oriso.immutableImage" (list "elementCall.healthcheckImage" .Values.elementCall.healthcheckImage) | quote }}
@@ -57,10 +58,7 @@ spec:
               readOnly: true
       containers:
         - name: gateway
-          {{- with .Values.matrixrtcAuth.gateway.resources }}
-          resources:
-            {{- toYaml . | nindent 12 }}
-          {{- end }}
+          resources: {{- include "oriso.resources" (dict "root" $ "name" "matrixrtcGateway" "values" .Values.matrixrtcAuth.gateway.resources) | nindent 12 }}
           image: {{ include "oriso.immutableImage" (list "matrixrtcAuth.gateway.image" .Values.matrixrtcAuth.gateway.image) | quote }}
           imagePullPolicy: {{ default (include "oriso.imagePullPolicy" .) .Values.matrixrtcAuth.gateway.pullPolicy | quote }}
           securityContext:
@@ -114,6 +112,27 @@ spec:
               value: "http://userservice:8080/internal/matrixrtc/call-policy"
             - name: MATRIXRTC_CALL_POLICY_TOKEN_FILE
               value: /run/secrets/call-policy-token
+            {{- /* Check before `default`: it would turn false or 0 into an empty map and hide the mistake. */}}
+            {{- $rateLimit := .Values.matrixrtcAuth.rateLimit }}
+            {{- if and (not (kindIs "invalid" $rateLimit)) (not (kindIs "map" $rateLimit)) }}
+            {{- fail "matrixrtcAuth.rateLimit must be a map with windowMs and maxRequests" }}
+            {{- end }}
+            {{- $rateLimit = $rateLimit | default dict }}
+            {{- range $key, $env := dict "windowMs" "MATRIXRTC_RATE_LIMIT_WINDOW_MS" "maxRequests" "MATRIXRTC_RATE_LIMIT_MAX_REQUESTS" }}
+            {{- $value := get $rateLimit $key }}
+            {{- /* Helm reads numbers from values files as float64, which toString writes as 1e+06 from a million up. */}}
+            {{- $raw := toString $value }}
+            {{- if and (kindIs "float64" $value) (eq $value (floor $value)) }}
+            {{- $raw = printf "%.0f" $value }}
+            {{- end }}
+            {{- if not (has $raw (list "" "<nil>")) }}
+            {{- if not (regexMatch "^[1-9][0-9]*$" $raw) }}
+            {{- fail (printf "matrixrtcAuth.rateLimit.%s must be a positive integer" $key) }}
+            {{- end }}
+            - name: {{ $env }}
+              value: {{ $raw | quote }}
+            {{- end }}
+            {{- end }}
           ports:
             - name: http
               containerPort: 3010
@@ -189,6 +208,7 @@ spec:
         {{- include "oriso.podSecurityContext" (dict "user" 65532) | nindent 8 }}
       initContainers:
         - name: wait-for-redis
+          resources: {{- include "oriso.jobResources" (dict "root" $ "class" "waitLoop") | nindent 12 }}
           securityContext:
             {{- include "oriso.containerSecurityContext" (dict) | nindent 12 }}
           image: {{ printf "%s:%s" (index .Values "online-counseling-redis").imageName (index .Values "online-counseling-redis").imageVersion | quote }}
@@ -214,10 +234,7 @@ spec:
                   key: REDIS_DEFAULT_PASS
       containers:
         - name: authorization-service
-          {{- with .Values.matrixrtcAuth.upstream.resources }}
-          resources:
-            {{- toYaml . | nindent 12 }}
-          {{- end }}
+          resources: {{- include "oriso.resources" (dict "root" $ "name" "matrixrtcAuthorization" "values" .Values.matrixrtcAuth.upstream.resources) | nindent 12 }}
           image: {{ include "oriso.immutableImage" (list "matrixrtcAuth.upstream.image" .Values.matrixrtcAuth.upstream.image) | quote }}
           imagePullPolicy: {{ default (include "oriso.imagePullPolicy" .) .Values.matrixrtcAuth.upstream.pullPolicy | quote }}
           securityContext:

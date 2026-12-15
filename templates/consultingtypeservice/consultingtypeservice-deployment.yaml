@@ -32,10 +32,7 @@ spec:
         {{- include "oriso.podSecurityContext" (dict "user" 65532) | nindent 8 }}
       containers:
         - name: consultingtypeservice
-          {{- with .Values.consultingTypeService.resources }}
-          resources:
-            {{- toYaml . | nindent 12 }}
-          {{- end }}
+          resources: {{- include "oriso.resources" (dict "root" $ "name" "consultingtypeservice" "values" .Values.consultingTypeService.resources) | nindent 12 }}
           image:  {{ .Values.consultingTypeService.imageName }}:{{ .Values.consultingTypeService.imageVersion }}          
           imagePullPolicy: {{ include "oriso.imagePullPolicy" . | quote }}
           env:

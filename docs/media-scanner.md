@@ -91,8 +91,10 @@ before flipping `enabled`.
 
    Then verify:
    - `GET https://<domain>/_matrix/media_proxy/unstable/public_key` returns a key
-   - an EICAR file uploaded in a chat is never retrievable through the client
-     media path
+   - an EICAR test file is blocked by ClamAV, not by the MIME allowlist. Follow
+     step 5 of the operator checklist below (EICAR inside a DOCX, reason
+     `MCS_MEDIA_NOT_CLEAN`, a `clamav: ... FOUND -> block` log line); a plain
+     `eicar.com` is rejected by the allowlist first and proves nothing
    - with the scanner scaled to zero, media downloads fail — no silent
      direct-Synapse bypass
    - `GET https://<domain>/_matrix/media/v3/download/...` answers 403
@@ -143,7 +145,67 @@ became `web`, the Olm pickle settings became `crypto.request_secret_path`).
 
 ClamAV needs roughly 1–2 GiB and about a minute to load its signature database.
 Until clamd answers, the pod stays out of the service, so downloads fail at the
-edge rather than bypassing the scan.
+edge rather than bypassing the scan. The defaults in `values.yaml.default`
+(scanner 100m/256Mi request, 512Mi limit; ClamAV 200m/1Gi request, 1 CPU/2Gi
+limit) are the floor for that, not a comfortable margin: do not lower the
+ClamAV memory limit below 2Gi, or clamd is OOM-killed while it reloads
+signatures and every download blocks. A reload of the pinned image under a 2g
+limit peaked at about 1.86 GiB without freshclam running; in the pod, freshclam
+test-loads each update at the same time. Watch for `OOMKilled` on the `clamav`
+container after the daily update and raise the limit if it shows up
+(follow-up in ORISO-Helm#672). If clamd dies, the liveness probe restarts the
+container.
+
+## Signature updates
+
+The ClamAV image carries the signature database it was built with (the
+pinned 1.5.4 digest: `daily` from August 2026). On start, `/init-unprivileged`
+launches `freshclam` as a daemon against `database.clamav.net` with
+`FRESHCLAM_CHECKS` (image default: 1 check a day; the chart does not change it)
+and clamd reloads after each update. The first check runs at start, so a
+restarted pod is current within minutes when egress works.
+
+- **Egress:** the pod needs outbound HTTPS to `database.clamav.net`. Without it
+  clamd still starts and scans, but only with the baked-in signatures, which
+  get older with every day. Check after a rollout:
+  `kubectl -n <namespace> logs deploy/media-scanner -c clamav | grep -i -E "freshclam|daily"`
+  should show a recent `daily` version, not only the build date.
+- **Image bumps:** also bump the `clamav/clamav` digest at least once a month
+  (new engine, fresher baked-in database). Every bump runs through the EICAR
+  proof below in CI before it can merge.
+- **Rate limits:** the ClamAV CDN blocks clients that update too often. Keep
+  one replica per environment unless there is a measured need, and do not
+  restart the pod in a loop.
+
+## Operator checklist (Dev)
+
+Nothing in this chart rolls out on its own. For each environment:
+
+1. Secret `media-scanner-request-secret` exists in the release namespace (see
+   "Enabling it").
+2. Switch the scanner on in the values that deploy actually loads. With the
+   overlays, `values-dev.yaml` turns it on, and Pre-Dev inherits that because
+   `values-pre-dev.yaml` is layered on top of `values-dev.yaml`. Live Dev's
+   `helm deploy.txt` loads no overlay, only the hand-kept `values.yaml`: there,
+   set `mediaScanner.enabled: true` and the request secret (step 2 of
+   "Enabling it") in that file instead of upgrading with `values-dev.yaml`.
+3. `kubectl -n <namespace> get pods -l app=media-scanner`: both containers
+   ready. If `content-scanner` restarts with `can't open '/data/config.yaml'`,
+   the chart predates ORISO-Helm#672; upgrade it.
+4. `GET https://<domain>/_matrix/media_proxy/unstable/public_key` returns a key.
+5. In a chat, attach a DOCX that contains the EICAR test file as a separate
+   part (as the CI test does): it must never open for the other side, and a
+   clean PDF opens. Then confirm it was ClamAV that stopped it: the blocked
+   request answers 403 with reason `MCS_MEDIA_NOT_CLEAN` (not
+   `MCS_MIME_TYPE_FORBIDDEN`), and
+   `kubectl -n <namespace> logs deploy/media-scanner -c content-scanner`
+   shows `clamav: ... FOUND -> block` for that request. Do not use a plain `eicar.com` or a zip:
+   the Dev MIME allowlist rejects them (`text/plain`, `application/zip`)
+   before ClamAV runs, so they look blocked even
+   when virus scanning is broken. EICAR typed as text into a Word document is
+   not detected by ClamAV either.
+6. Scale the deployment to zero: attachments stop opening (no bypass). Scale
+   back to one.
 
 ## Guard
 
@@ -151,3 +213,19 @@ edge rather than bypassing the scan.
 promises above: off by default, pinned by digest, secrets by reference only, and
 fail-closed routing including the AI gate. Run it with `python3` from the chart
 root; it needs `helm` and PyYAML.
+
+`tests/media_scanner_eicar_test.py` is the runtime proof (ORISO-Helm#672). It
+renders the chart with `values-dev.yaml`, starts the pinned scanner and ClamAV
+images with Docker under the rendered pod's users, capabilities, read-only
+root filesystem and memory limits (only Synapse is replaced by a local
+stand-in, and ClamAV uses its baked-in signatures without updating), and requests encrypted attachments the way the Frontend does:
+
+- a clean PDF and a clean DOCX are released unchanged;
+- a DOCX carrying the EICAR test string is blocked with `MCS_MEDIA_NOT_CLEAN`,
+  and the log shows ClamAV found it (not the MIME allowlist);
+- with ClamAV stopped, a clean file is blocked (fail-closed);
+- after ClamAV is back, the same file is released (the outage is not cached).
+
+CI runs it on every pull request; locally run
+`python3 tests/media_scanner_eicar_test.py` (needs Docker, `helm`, `openssl`
+and PyYAML; about a minute). It never touches a cluster.

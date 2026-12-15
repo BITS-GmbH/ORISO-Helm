@@ -17,7 +17,6 @@ import _keycloak_container as kc
 
 REVISION = 3
 # Keycloak 26.8.2 multi-platform manifest, where the Admin REST audience is required.
-AUDIENCE_IMAGE = "quay.io/keycloak/keycloak@sha256:7e66a96e4739239070aeaf72e4c5decf0f7f682cfc725b9f7ea2b336eaba38b3"
 SNAPSHOT = {
     "globalFeatureSystemNotificationEmailsEnabled": True, "globalSmtpEnabled": True,
     "globalSmtpHost": "smtp.synthetic.example", "globalSmtpPort": "587", "globalSmtpSecure": False,
@@ -70,7 +69,7 @@ def fake_admin_settings(acks):
 
 class SmtpSyncClientTest(unittest.TestCase):
     image = kc.IMAGE
-    admin_api_scope_required = False
+    admin_api_scope_required = True
 
     @classmethod
     def setUpClass(cls):
@@ -171,11 +170,6 @@ class SmtpSyncClientTest(unittest.TestCase):
         clients = kc.request(self.base, "GET", "/admin/realms/smtp-fgap/clients?clientId=smtp-sync",
                              token=kc.master_admin(self.base))
         self.assertEqual(clients, [], "nothing changed: smtp-sync was not created")
-
-
-class SmtpSyncClientWithAdminApiScopeTest(SmtpSyncClientTest):
-    image = AUDIENCE_IMAGE
-    admin_api_scope_required = True
 
 
 if __name__ == "__main__":

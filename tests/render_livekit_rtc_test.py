@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import os
 import subprocess
+import tempfile
 import unittest
 
 import yaml
@@ -127,8 +128,46 @@ class LivekitRtcRenderTest(unittest.TestCase):
         })
         self.assertEqual(config["debug_handler"], {"port": 6060})
 
-    def test_default_image_is_1_13_11(self):
-        self.assertEqual(livekit_image(render()), "docker.io/livekit/livekit-server:v1.13.11")
+    def test_default_image_is_1_13_11_pinned_by_digest(self):
+        # Helm#289 supersedes Helm#300's tag-only pin: keep the readable release tag
+        # and add the OCI index digest the registry returned for v1.13.11.
+        expected = "docker.io/livekit/livekit-server:v1.13.11@sha256:25cd902de7cacbd5f1f779f6a6ac1eae20ba8f56b0935934ce6b0ab80d1e3d20"
+        self.assertEqual(livekit_image(render()), expected)
+        for overlay in ("values-dev.yaml", "values-pre-dev.yaml", "values-prod.yaml"):
+            with self.subTest(overlay=overlay):
+                self.assertEqual(livekit_image(render("-f", os.path.join(CHART_DIR, overlay))), expected)
+
+    def test_overlays_pin_the_image_over_an_operator_values_yaml(self):
+        # Deploys that use an overlay load the operator's own, git-ignored
+        # values.yaml (a copy of values.yaml.default made before Helm#289, so
+        # tag-only) and then the overlay, which must carry the pin. Live Dev's
+        # `helm deploy.txt` loads no overlay; its values.yaml must be updated by
+        # hand (runbooks/account-inactivity-media-lifecycle.md).
+        stale = "docker.io/livekit/livekit-server:v1.13.11"
+        expected = "docker.io/livekit/livekit-server:v1.13.11@sha256:25cd902de7cacbd5f1f779f6a6ac1eae20ba8f56b0935934ce6b0ab80d1e3d20"
+        with tempfile.NamedTemporaryFile("w", suffix=".yaml", delete=False) as operator_values:
+            yaml.safe_dump({"livekit": {"image": stale}}, operator_values)
+        self.addCleanup(os.unlink, operator_values.name)
+        for overlay in ("values-dev.yaml", "values-pre-dev.yaml", "values-prod.yaml"):
+            with self.subTest(overlay=overlay):
+                documents = render(
+                    "-f", operator_values.name,
+                    "-f", os.path.join(CHART_DIR, overlay),
+                )
+                self.assertEqual(livekit_image(documents), expected)
+
+    def test_image_without_digest_is_refused(self):
+        for image in ("docker.io/livekit/livekit-server:v1.13.11",
+                      "docker.io/livekit/livekit-server:v1.13.11@sha256:abc",
+                      "docker.io/livekit/livekit-server@sha256:" + "A" * 64,
+                      "docker.io/livekit/livekit-server:@sha256:" + "0" * 64,
+                      ":@sha256:" + "0" * 64):
+            with self.subTest(image=image):
+                result = helm("--set-string", f"livekit.image={image}")
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("livekit.image must be pinned by digest", result.stderr)
+        digest_only = "docker.io/livekit/livekit-server@sha256:" + "0" * 64
+        self.assertEqual(livekit_image(render("--set-string", f"livekit.image={digest_only}")), digest_only)
 
 
 if __name__ == "__main__":

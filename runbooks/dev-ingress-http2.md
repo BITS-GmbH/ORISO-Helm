@@ -7,6 +7,8 @@ bundles an NGINX version affected by CVE-2026-123007 and CVE-2026-123633 when
 HTTP/2 is enabled. The ConfigMap change lets HTTPS clients use HTTP/1.1.
 See the [NGINX advisories](https://nginx.org/en/security_advisories.html) and
 [controller replacement decision](https://github.com/OpenResilienceInitiative/ORISO-Helm/issues/537).
+The controller's full configuration, including its namespace scope, is in
+[Dev ingress-nginx controller configuration](dev-ingress-controller.md).
 
 ## Reinstall or reconcile the external Dev controller
 
@@ -20,7 +22,8 @@ data:
 ```
 
 For a running Dev controller, merge the one key into its existing ConfigMap.
-The controller reloads its configuration after the update.
+The controller reads this ConfigMap only at startup, so restart it afterwards
+as described in [its configuration record](dev-ingress-controller.md).
 
 ```sh
 kubectl -n ingress-nginx patch configmap ingress-nginx-controller --type=merge \
@@ -43,8 +46,10 @@ kubectl -n ingress-nginx patch configmap ingress-nginx-controller --type=merge \
   --patch '{"data":{"log-format-upstream":"[$time_local] \"$request_method $uri $server_protocol\" $status $body_bytes_sent $request_time [$proxy_upstream_name] $upstream_status $req_id"}}'
 ```
 
-After the reload, confirm every ready controller replica uses the generated
-`upstreaminfo` log format with `$uri` in the request line. Verify it omits
+Restart the controller as described in
+[its configuration record](dev-ingress-controller.md). Then confirm every ready
+controller replica uses the generated `upstreaminfo` log format with `$uri` in
+the request line. Verify it omits
 `$request`, `$request_uri`, and `$remote_addr`. Inspect the generated
 configuration for this check and use normal Dev requests to verify status and
 request-ID correlation. The [ingress replacement](https://github.com/OpenResilienceInitiative/ORISO-Helm/issues/537)

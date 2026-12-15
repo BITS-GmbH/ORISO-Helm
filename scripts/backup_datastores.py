@@ -15,6 +15,7 @@ import signal
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
+from time import monotonic
 
 
 def load_mariadb_writer():
@@ -49,11 +50,15 @@ TARGETS = {
         "container": "postgres",
         "prefix": "matrix-postgres",
         "artifact": "synapse.sql.gz.age",
+        # Helm#533: gzip inside the pod. The ~3 GB plain stream through the API server broke
+        # on 5 of 13 Dev nights; gzip output is ~5x smaller and moves the CPU off the master.
+        # The artifact stays gzip + age, so restores are unchanged.
+        "compressed": True,
         "dump": (
             ': "${POSTGRES_PASSWORD:?PostgreSQL credential is unavailable}"; '
             'export PGPASSWORD="$POSTGRES_PASSWORD"; '
             'exec pg_dump --host=localhost --username="$POSTGRES_USER" --dbname="$POSTGRES_DB" '
-            "--no-owner --clean --if-exists --exclude-table-data=public.e2e_one_time_keys_json"
+            "--no-owner --clean --if-exists --compress=6 --exclude-table-data=public.e2e_one_time_keys_json"
         ),
     },
 }
@@ -84,7 +89,19 @@ def backup(kubernetes, target, output_root, dump_timeout, age_command):
     started = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     with TemporaryDirectory(prefix=f".{target['prefix']}-{started}-", dir=output_root) as scratch:
         stage = Path(scratch)
-        MARIADB.save_dump(command, stage / target["artifact"], dump_timeout, age_command)
+        artifact = stage / target["artifact"]
+        # One retry for a broken kubectl stream, within the same time limit; a timeout is not retried.
+        deadline = monotonic() + dump_timeout
+        for attempt in (1, 2):
+            try:
+                remaining = max(1, int(deadline - monotonic()))
+                MARIADB.save_dump(command, artifact, remaining, age_command, target.get("compressed", False))
+                break
+            except (RuntimeError, subprocess.CalledProcessError) as error:
+                artifact.unlink(missing_ok=True)
+                if attempt == 2 or isinstance(error.__cause__, subprocess.TimeoutExpired):
+                    raise
+                print(f"{target['prefix']} dump attempt 1 failed ({error}); retrying once", file=sys.stderr)
         destination = output_root / stage.name.removeprefix(".")
         if destination.exists() or destination.is_symlink():
             raise RuntimeError("Backup destination already exists")

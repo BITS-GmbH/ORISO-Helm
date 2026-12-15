@@ -122,6 +122,60 @@ class OffsiteBackupTest(unittest.TestCase):
         self.assertLessEqual(len(older), 12)
         self.assertNotIn("r0", keep)
 
+    def test_a_source_retention_drops_runs_older_than_its_max_age_and_keeps_no_weekly_runs(self):
+        # ADR-042 (UserService#1880): MariaDB backups 30 days; the other stores keep their ladder.
+        self.config["sources"][0]["retention"] = {"daily": 30, "weekly": 0, "maxAgeDays": 30}
+        self.config["retention"].update({"daily": 30, "weekly": 12, "localKeepDays": 14})
+        self.config_path.write_text(json.dumps(self.config))
+        config = offsite.load_config(self.config_path)
+        for prefix in ("mariadb", "mongodb"):
+            for age in (1, 29, 31, 45, 70):
+                self.add_run(prefix, self.now - timedelta(days=age, hours=1))
+        report, problems = offsite.push(config, self.sftp(), self.now)
+        self.assertEqual(problems, [])
+        ages = lambda prefix: sorted((self.now - offsite.run_stamp(n)).days for n in self.remote(prefix))
+        self.assertEqual(ages("mariadb"), [1, 29])
+        self.assertEqual(ages("mongodb"), [1, 29, 31, 45, 70])
+        self.assertFalse(any((self.now - offsite.run_stamp(r.name)).days > 30
+                             for r in (self.local / "mariadb").iterdir()))
+
+    def test_a_new_max_age_expires_runs_already_on_the_box(self):
+        # The migration from the old ladder: expired MariaDB runs uploaded before maxAgeDays
+        # existed must go from the box, not only be skipped at upload.
+        self.config["retention"].update({"daily": 30, "weekly": 12, "localKeepDays": 14})
+        self.config_path.write_text(json.dumps(self.config))
+        for age in (1, 29, 31, 45, 70):
+            self.add_run("mariadb", self.now - timedelta(days=age, hours=1))
+        _, problems = offsite.push(offsite.load_config(self.config_path), self.sftp(), self.now)
+        self.assertEqual(problems, [])
+        ages = lambda: sorted((self.now - offsite.run_stamp(n)).days for n in self.remote("mariadb"))
+        self.assertEqual(ages(), [1, 29, 31, 45, 70])
+
+        self.config["sources"][0]["retention"] = {"daily": 30, "weekly": 0, "maxAgeDays": 30}
+        self.config_path.write_text(json.dumps(self.config))
+        _, problems = offsite.push(offsite.load_config(self.config_path), self.sftp(), self.now)
+        self.assertEqual(problems, [])
+        self.assertEqual(ages(), [1, 29])
+
+    def test_the_global_ladder_still_needs_weekly_runs(self):
+        self.config["retention"]["weekly"] = 0
+        self.config_path.write_text(json.dumps(self.config))
+        with self.assertRaises(offsite.OffsiteError):
+            offsite.load_config(self.config_path)
+
+    def test_a_boolean_max_age_is_refused(self):
+        # daily 1 lets True pass the daily bound, so only the boolean rule can refuse it.
+        self.config["sources"][0]["retention"] = {"daily": 1, "maxAgeDays": True}
+        self.config_path.write_text(json.dumps(self.config))
+        with self.assertRaises(offsite.OffsiteError):
+            offsite.load_config(self.config_path)
+
+    def test_a_max_age_below_the_daily_runs_is_refused(self):
+        self.config["sources"][0]["retention"] = {"maxAgeDays": 2}
+        self.config_path.write_text(json.dumps(self.config))
+        with self.assertRaises(offsite.OffsiteError):
+            offsite.load_config(self.config_path)
+
     def test_push_uploads_every_complete_run_with_a_receipt(self):
         archive_at = self.now - timedelta(hours=1)
         self.add_run("mariadb", archive_at)
@@ -416,6 +470,10 @@ class OffsiteBackupTest(unittest.TestCase):
         config = offsite.load_config(ROOT / "runbooks" / "offsite-backup.example.json")
         self.assertEqual((config["retention"]["daily"], config["retention"]["weekly"]), (30, 12))
         self.assertEqual({s["prefix"] for s in config["sources"]}, {"mariadb", "mongodb", "matrix-postgres"})
+        # ADR-042 (UserService#1880): database backups are kept 30 days, no weekly runs beyond.
+        mariadb = next(s for s in config["sources"] if s["prefix"] == "mariadb")
+        self.assertEqual((mariadb["retention"]["weekly"], mariadb["retention"]["maxAgeDays"]), (0, 30))
+        self.assertEqual(offsite.source_retention(config, mariadb)["daily"], 30)
         self.assertEqual(config["storageBox"]["port"], 23)
 
     def test_check_reports_typed_evidence_for_fresh_and_stale_archives(self):

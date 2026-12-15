@@ -41,6 +41,7 @@ spec:
           securityContext:
             {{- include "oriso.containerSecurityContext" (dict "readOnly" false) | nindent 12 }}
           image: "{{ $kc.imageName }}:{{ $kc.imageVersion }}"
+          resources: {{- include "oriso.jobResources" (dict "root" $ "class" "kcadm") | nindent 12 }}
           imagePullPolicy: {{ include "oriso.imagePullPolicy" . | quote }}
           env:
             - name: KEYCLOAK_URL

@@ -77,7 +77,7 @@ def main() -> None:
         {"name": "registry-secret"}
     ]
     admin_container = resources[("Deployment", "storybook-admin")]["spec"]["template"]["spec"]["containers"][0]
-    assert admin_container["image"] == "ghcr.io/openresilienceinitiative/oriso-storybook:dev"
+    assert admin_container["image"] == "ghcr.io/openresilienceinitiative/oriso-admin-storybook:dev"
     assert resources[("Deployment", "storybook-admin")]["spec"]["template"]["spec"]["imagePullSecrets"] == [
         {"name": "registry-secret"}
     ]

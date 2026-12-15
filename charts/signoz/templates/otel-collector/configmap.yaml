@@ -5,6 +5,28 @@
 {{- if $private -}}
 {{- include "otelCollector.validatePrivateOtlp" . -}}
 {{- end -}}
+{{- /*
+Helm#497: in standard mode the traces, metrics and logs pipelines carry no
+redaction processor, so URLs, query strings, SQL statements, client
+addresses and exception text would reach ClickHouse unfiltered. Production
+may therefore run the collector only in the private OTLP mode with its
+reviewed filter and transform policy.
+*/ -}}
+{{- $environment := lower (trim (toString (dig "observability" "deploymentEnvironment" "" (.Values.global | default dict)))) -}}
+{{- if has $environment (list "production" "prod") -}}
+{{- /* Only an explicit 0 is dormant: an empty replicas field defaults to 1.
+The HPA and the KEDA scaler both require autoscaling.enabled. */ -}}
+{{- $running := or (ne (toString .Values.otelCollector.replicaCount) "0") (dig "autoscaling" "enabled" false .Values.otelCollector) -}}
+{{- if and $running (not $private) -}}
+{{- fail "A running SigNoz collector in production requires signoz.otelCollector.privateOtlp.enabled=true with a reviewed policy: the standard pipelines do not redact traces, metrics or logs (Helm#497). Keep replicaCount at 0 and autoscaling off until the private policy is approved." -}}
+{{- end -}}
+{{- /* Helm enables the gateway subchart unless its condition is a boolean
+false, so null, 0 or an empty value must be refused as well. */ -}}
+{{- $gatewayEnabled := get (index .Values "signoz-otel-gateway" | default dict) "enabled" -}}
+{{- if not (and (kindIs "bool" $gatewayEnabled) (not $gatewayEnabled)) -}}
+{{- fail "signoz-otel-gateway.enabled must be false in production: the gateway ingests OTLP without the reviewed private policy (Helm#497)." -}}
+{{- end -}}
+{{- end -}}
 {{- $orisoPolicy := fromYaml (.Files.Get "files/oriso-otel-collector-policy.yaml") -}}
 {{- $collectorConfig := mergeOverwrite (deepCopy .Values.otelCollector.config) $orisoPolicy -}}
 {{- if .Values.otelCollector.ciLogIngest.enabled -}}

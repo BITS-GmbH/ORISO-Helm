@@ -71,8 +71,7 @@ spec:
                     secretKeyRef:
                       name: {{ $secretName | quote }}
                       key: apiKey
-              resources:
-{{ get $managed "resources" | default dict | toYaml | nindent 16 }}
+              resources: {{- include "oriso.resources" (dict "root" $ "name" "pythonScript" "values" (get $managed "resources")) | nindent 16 }}
               securityContext:
                 allowPrivilegeEscalation: false
                 readOnlyRootFilesystem: true

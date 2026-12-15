@@ -99,6 +99,7 @@ spec:
           securityContext:
             {{- include "oriso.containerSecurityContext" (dict) | nindent 12 }}
           image: {{ include "oriso.immutableImage" (list "matrix.image" .Values.matrix.image) | quote }}
+          resources: {{- include "oriso.jobResources" (dict "root" $ "class" "pythonScript") | nindent 12 }}
           imagePullPolicy: {{ include "oriso.imagePullPolicy" . | quote }}
           env:
             - name: MATRIX_BASE_URL

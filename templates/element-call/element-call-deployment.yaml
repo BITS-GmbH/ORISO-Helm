@@ -44,6 +44,7 @@ spec:
         {{- include "oriso.podSecurityContext" (dict "user" 101 "lowPorts" (lt $port 1024)) | nindent 8 }}
       initContainers:
         - name: wait-for-matrixrtc-auth
+          resources: {{- include "oriso.jobResources" (dict "root" $ "class" "waitLoop") | nindent 12 }}
           image: {{ include "oriso.immutableImage" (list "elementCall.healthcheckImage" .Values.elementCall.healthcheckImage) | quote }}
           imagePullPolicy: {{ include "oriso.imagePullPolicy" . | quote }}
           command:
@@ -64,10 +65,7 @@ spec:
               drop: ["ALL"]
       containers:
       - name: element-call
-        {{- with .Values.elementCall.resources }}
-        resources:
-          {{- toYaml . | nindent 10 }}
-        {{- end }}
+        resources: {{- include "oriso.resources" (dict "root" $ "name" "elementCall" "values" .Values.elementCall.resources) | nindent 10 }}
         image: {{ include "oriso.immutableImage" (list "elementCall.image" .Values.elementCall.image) | quote }}
         imagePullPolicy: {{ include "oriso.imagePullPolicy" . | quote }}
         ports:

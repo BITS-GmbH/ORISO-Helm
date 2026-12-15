@@ -173,7 +173,10 @@ data:
   USER_ANONYMOUS_DEACTIVATEWORKFLOW_PERIODMINUTES: "360"
   MAIL_SERVICE_API_MAILS_SEND: "http://mailservice.{{ .Release.Namespace }}:8080/mails/send"
   MULTITENANCY_ENABLED: {{ .Values.global.multitenancyEnabled | quote }}
-  FEATURE_TOPICS_ENABLED: {{ .Values.global.topicsEnabled | quote }}
+  {{- /* Fixed: topics are always on (ORISO-Frontend#2926). Kept for images that still read
+  feature.topics.enabled; drop once none can run. A template comment, so the rendered ConfigMap
+  and its checksum stay unchanged and no pod rolls for it. */}}
+  FEATURE_TOPICS_ENABLED: "true"
   FEATURE_DEMOGRAPHICS_ENABLED: {{ .Values.global.demographicsEnabled | quote }}
   TENANT_SERVICE_API_URL: "http://tenantservice.{{ .Release.Namespace }}:8081"
   # 2fa — value-driven so the OTP posture can differ per environment (dev vs
@@ -210,7 +213,13 @@ data:
   MATRIX_GROUP_PARTICIPATION_HISTORY_URL: "http://matrix-group-history:8801/oriso-internal/group-participation-history"
   MATRIX_API_URL: {{ .Values.matrix.matrixApiUrl }}
   MATRIX_SERVER_NAME: {{ .Values.matrix.matrixServerName }}
-  MATRIX_ENCRYPTION_ENABLED: {{ .Values.userService.matrixEncryptionEnabled | default "true" | quote }}
+  {{- /* Q6 (ORISO-Frontend#2337): an off switch would create every new counselling room unencrypted. */}}
+  {{- $matrixEncryptionRaw := .Values.userService.matrixEncryptionEnabled }}
+  {{- $matrixEncryption := ternary "true" (toString $matrixEncryptionRaw) (kindIs "invalid" $matrixEncryptionRaw) }}
+  {{- if ne $matrixEncryption "true" }}
+  {{- fail (printf "userService.matrixEncryptionEnabled must be \"true\" (got %q): Matrix room encryption cannot be switched off (ORISO-Frontend#2337)" $matrixEncryption) }}
+  {{- end }}
+  MATRIX_ENCRYPTION_ENABLED: {{ $matrixEncryption | quote }}
   MATRIX_MIGRATION_ENABLED: "true"
   # ADR-020 P2 feed-update signal. After a row is persisted into a recipient's Activity-Timeline
   # feed, UserService nudges their clients with a content-free Matrix to-device event so the feed
@@ -240,8 +249,13 @@ data:
   {{- $absoluteDays := get $notificationRetention "absoluteDays" }}
   EVENT_NOTIFICATION_RETENTION_READ_DAYS: {{ ternary "90" (toString $readDays) (or (eq $readDays nil) (eq (toString $readDays) "")) | quote }}
   EVENT_NOTIFICATION_RETENTION_ABSOLUTE_DAYS: {{ ternary "365" (toString $absoluteDays) (or (eq $absoluteDays nil) (eq (toString $absoluteDays) "")) | quote }}
+  # UserService#1115: off ("0") unless set; an unset or empty value never enables deletion.
+  {{- $handoverRetentionDays := get .Values.userService "caseHandoverRetentionDays" }}
+  CASE_HANDOVER_RETENTION_DAYS: {{ ternary "0" (toString $handoverRetentionDays) (or (eq $handoverRetentionDays nil) (eq (toString $handoverRetentionDays) "")) | quote }}
   # #874 self-help appointment sender stays off until its dependent services are deployed.
   GROUP_APPOINTMENT_MAIL_ENABLED: {{ .Values.userService.groupAppointmentMail.enabled | quote }}
+  # ADR-036 decision 42: first reply from the journey (ORISO-Admin#1737); only "true" turns it on.
+  ERSTANTWORT_JOURNEYFIRSTREPLY_ENABLED: {{ ternary "true" "false" (eq (toString (dig "erstantwort" "journeyFirstReplyEnabled" false .Values.userService)) "true") | quote }}
   # UserService#1845: digital group appointments only for these tenant ids; empty = off.
   CALENDAR_GROUPS_MATRIX_IDENTITY_TENANTS: {{ dig "calendarGroups" "matrixIdentityTenants" "" .Values.userService | toString | quote }}
   SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_ISSUER_URI: "{{ .Values.global.keycloak.authServerUrl }}/realms/{{ .Values.global.keycloak.realm }}"

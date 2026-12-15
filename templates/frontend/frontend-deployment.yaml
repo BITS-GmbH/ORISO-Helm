@@ -50,7 +50,7 @@ spec:
           # The entrypoint writes build/config.js from the environment at start.
           securityContext:
             {{- include "oriso.containerSecurityContext" (dict "readOnly" false) | nindent 12 }}
-          resources: {{- toYaml (.Values.frontend.resources | default dict) | nindent 12 }}
+          resources: {{- include "oriso.resources" (dict "root" $ "name" "frontend" "values" .Values.frontend.resources) | nindent 12 }}
       imagePullSecrets:
         - name: registry-secret
       restartPolicy: Always

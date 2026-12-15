@@ -32,7 +32,7 @@
   {"path": "/service/liveproxy","pathType": "Prefix","backend": {"service": {"name": "userservice","port": {"number": 8080}}},"rewrite": null},
   {"path": "/service/settings","pathType": "Prefix","backend": {"service": {"name": "consultingtypeservice","port": {"number": 8080}}},"rewrite": null},
   {"path": "/service/settingsadmin","pathType": "Prefix","backend": {"service": {"name": "consultingtypeservice","port": {"number": 8080}}},"rewrite": null},
-  {"path": "/service/tenant/([0-9]+)","pathType": "ImplementationSpecific","backend": {"service": {"name": "tenantservice","port": {"number": 8081}}},"rewrite": "/tenant/$1"},
+  {"path": "/service/tenant/([0-9]+)(/smtp-test-deliveries)?/?$","pathType": "ImplementationSpecific","backend": {"service": {"name": "tenantservice","port": {"number": 8081}}},"rewrite": "/tenant/$1$2"},
   {"path": "/service/tenant/access","pathType": "Exact","backend": {"service": {"name": "tenantservice","port": {"number": 8081}}},"rewrite": "/tenant/access"},
   {"path": "/service/tenant/public","pathType": "Exact","backend": {"service": {"name": "tenantservice","port": {"number": 8081}}},"rewrite": "/tenant/public/online-beratung"},
   {"path": "/service/tenant/public/","pathType": "Exact","backend": {"service": {"name": "tenantservice","port": {"number": 8081}}},"rewrite": "/tenant/public/online-beratung"},

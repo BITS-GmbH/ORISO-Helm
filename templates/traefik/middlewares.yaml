@@ -1,0 +1,243 @@
+{{- if eq (include "oriso.traefik.enabled" .) "true" }}
+{{- include "oriso.traefik.validate" . }}
+{{- $domain := .Values.global.domainName }}
+{{- $callHost := include "oriso.traefik.callHost" . }}
+{{- $ns := .Release.Namespace }}
+{{- /* Equivalent of the controller's hsts* settings (docs/ingress-snippet-shutdown.md). */}}
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: traefik-hsts
+  namespace: {{ $ns }}
+  labels:
+    {{- include "oriso.traefik.labels" . | nindent 4 }}
+spec:
+  headers:
+    stsSeconds: 31536000
+    stsIncludeSubdomains: true
+    stsPreload: false
+---
+# ssl-redirect: 'true'
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: traefik-https-redirect
+  namespace: {{ $ns }}
+  labels:
+    {{- include "oriso.traefik.labels" . | nindent 4 }}
+spec:
+  redirectScheme:
+    scheme: https
+    permanent: true
+{{- range $item := list (dict "name" "call-host" "origin" (printf "https://%s" $callHost)) (dict "name" "main-host" "origin" (printf "https://%s" $domain)) }}
+---
+# Permissions-Policy of the permissions-policy-{{ $item.name }} ConfigMap / snippet.
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: traefik-permissions-policy-{{ $item.name }}
+  namespace: {{ $ns }}
+  labels:
+    {{- include "oriso.traefik.labels" $ | nindent 4 }}
+spec:
+  headers:
+    permissionsPolicy: {{ include "oriso.ingress.permissionsPolicy" $item.origin | quote }}
+{{- end }}
+---
+# rewrite-target /$1$2$3 on /service/(...)(/|$)(.*) and the other /service routes:
+# the backends serve the same path without the /service prefix.
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: traefik-strip-service
+  namespace: {{ $ns }}
+  labels:
+    {{- include "oriso.traefik.labels" . | nindent 4 }}
+spec:
+  replacePathRegex:
+    regex: "^/service/(.*)"
+    replacement: "/$1"
+{{- /* nginx rewrite-target replaces the whole URI, so the trailing .* drops anything after the match. */}}
+{{- range $item := list
+  (dict "name" "tenant-id" "regex" "^/service/tenant/([0-9]+).*$" "replacement" "/tenant/$1")
+  (dict "name" "tenant-public-root" "regex" "^.*$" "replacement" "/tenant/public/online-beratung")
+  (dict "name" "matrix-compat" "regex" "^/sessions/.*/service/matrix/(.*)$" "replacement" "/matrix/$1")
+  (dict "name" "livekit-sfu" "regex" "^/livekit/sfu/?(.*)$" "replacement" "/$1")
+  (dict "name" "storybook" "regex" "^/storybook-(admin|frontend)/(.*)$" "replacement" "/$2")
+  (dict "name" "signoz-mcp" "regex" "^/signoz-mcp(/|$)(.*)$" "replacement" "/$2") }}
+---
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: traefik-rewrite-{{ $item.name }}
+  namespace: {{ $ns }}
+  labels:
+    {{- include "oriso.traefik.labels" $ | nindent 4 }}
+spec:
+  replacePathRegex:
+    regex: {{ $item.regex | quote }}
+    replacement: {{ $item.replacement | quote }}
+{{- end }}
+{{- /* permanent-redirect annotations: a fixed target URL, the request path is not appended. */}}
+{{- $redirects := list
+  (dict "name" "element-call" "url" (printf "https://%s/room/" $domain))
+  (dict "name" "call-host-room" "url" (printf "https://%s/room/" $callHost)) }}
+{{- if .Values.storybook.enabled }}
+{{- range $app := list "storybook-admin" "storybook-frontend" }}
+{{- $redirects = append $redirects (dict "name" $app "url" (printf "https://%s/%s/" $domain $app)) }}
+{{- end }}
+{{- end }}
+{{- range $item := $redirects }}
+---
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: traefik-redirect-{{ $item.name }}
+  namespace: {{ $ns }}
+  labels:
+    {{- include "oriso.traefik.labels" $ | nindent 4 }}
+spec:
+  redirectRegex:
+    regex: "^.*$"
+    replacement: {{ $item.url | quote }}
+    permanent: true
+{{- end }}
+---
+# enable-cors on the UserService routes (ingress-nginx defaults: origin *, credentials, max age 1728000).
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: traefik-cors-service
+  namespace: {{ $ns }}
+  labels:
+    {{- include "oriso.traefik.labels" . | nindent 4 }}
+spec:
+  headers:
+    # Literal "*" like nginx. With allowCredentials Traefik would echo any Origin and
+    # allow credentialed cross-site reads, which nginx's "*" never does.
+    accessControlAllowOriginList: ["*"]
+    accessControlAllowCredentials: false
+    accessControlAllowMethods: [GET, POST, PUT, PATCH, DELETE, OPTIONS]
+    accessControlAllowHeaders: [Authorization, Content-Type, Cache-Control, Pragma, Expires, X-CSRF-Token, x-csrf-token, X-Requested-With, X-WHITELIST-HEADER, acceptlanguage, accept-language, x-tenant-id, X-Tenant-Id, agencyId]
+    accessControlMaxAge: 1728000
+---
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: traefik-cors-livekit-jwt
+  namespace: {{ $ns }}
+  labels:
+    {{- include "oriso.traefik.labels" . | nindent 4 }}
+spec:
+  headers:
+    accessControlAllowOriginList: [{{ printf "https://%s" $domain | quote }}]
+    accessControlAllowCredentials: true
+    accessControlAllowMethods: [GET, POST, OPTIONS]
+    accessControlAllowHeaders: [Authorization, Content-Type, X-Requested-With, Accept, Origin]
+    accessControlMaxAge: 1728000
+{{- /*
+limit-rps/limit-rpm with limit-burst-multiplier: average per client address and
+period, burst = rate * multiplier. Traefik answers 429 like the standard route policy.
+*/}}
+{{- $limits := list
+  (dict "name" "matrix-login" "average" (dig "requestsPerMinute" 6 (.Values.matrix.loginRateLimit | default dict)) "period" "1m" "multiplier" (dig "burstMultiplier" 2 (.Values.matrix.loginRateLimit | default dict)))
+  (dict "name" "public-entry" "average" (dig "publicEntryRateLimit" "requestsPerSecond" 5 .Values.userService) "period" "1s" "multiplier" (dig "publicEntryRateLimit" "burstMultiplier" 2 .Values.userService))
+  (dict "name" "livekit-jwt" "average" 10 "period" "1s" "multiplier" 2) }}
+{{- $tokenLimit := dig "tokenRateLimit" dict .Values.global.keycloak | default dict }}
+{{- if dig "enabled" false $tokenLimit }}
+{{- $limits = append $limits (dict "name" "keycloak-token" "average" (dig "requestsPerSecond" 5 $tokenLimit) "period" "1s" "multiplier" (dig "burstMultiplier" 5 $tokenLimit)) }}
+{{- end }}
+{{- if (get .Values "signoz" | default dict).enabled }}
+{{- /* ingress-nginx's default burst multiplier is 5. */}}
+{{- $limits = concat $limits (list (dict "name" "signoz-rum" "average" 10 "period" "1s" "multiplier" 5) (dict "name" "signoz-e2e" "average" 5 "period" "1s" "multiplier" 5)) }}
+{{- end }}
+{{- range $item := $limits }}
+---
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: traefik-ratelimit-{{ $item.name }}
+  namespace: {{ $ns }}
+  labels:
+    {{- include "oriso.traefik.labels" $ | nindent 4 }}
+spec:
+  rateLimit:
+    average: {{ int $item.average }}
+    period: {{ $item.period }}
+    burst: {{ mul (int $item.average) (int $item.multiplier) }}
+{{- end }}
+{{- range $bytes := fromJsonArray (include "oriso.traefik.bodySizes" .) }}
+---
+# proxy-body-size / client_max_body_size: larger request bodies get 413.
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: traefik-max-body-{{ $bytes }}
+  namespace: {{ $ns }}
+  labels:
+    {{- include "oriso.traefik.labels" $ | nindent 4 }}
+spec:
+  buffering:
+    maxRequestBodyBytes: {{ $bytes }}
+    memRequestBodyBytes: 1048576
+{{- end }}
+---
+# denylist-source-range 0.0.0.0/0,::/0: no client address can match, so every request gets 403.
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: traefik-deny-all
+  namespace: {{ $ns }}
+  labels:
+    {{- include "oriso.traefik.labels" . | nindent 4 }}
+spec:
+  ipAllowList:
+    sourceRange: ["255.255.255.255/32"]
+{{- if eq (include "oriso.accountInactivity.accessGateEnabled" .) "true" }}
+---
+# auth-url with auth-proxy-set-headers (account-inactivity-auth-headers): a GET
+# carrying only these request headers; any non-2xx answer is returned to the client.
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: traefik-account-inactivity-gate
+  namespace: {{ $ns }}
+  labels:
+    {{- include "oriso.traefik.labels" . | nindent 4 }}
+spec:
+  forwardAuth:
+    address: {{ printf "http://userservice.%s.svc.%s:8080/users/account-inactivity/access" $ns (.Values.global.clusterDomain | default "cluster.local") | quote }}
+    authRequestHeaders: [Authorization, Cookie, X-Tenant-Id, tenantId]
+{{- end }}
+{{- if .Values.storybook.enabled }}
+---
+# Reuses the nginx htpasswd Secret: Traefik reads a Secret with exactly one key.
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: traefik-storybook-auth
+  namespace: {{ $ns }}
+  labels:
+    {{- include "oriso.traefik.labels" . | nindent 4 }}
+spec:
+  basicAuth:
+    secret: {{ required "storybook.ingress.authSecret must name an existing basic-auth Secret when Storybook is enabled" .Values.storybook.ingress.authSecret | quote }}
+    realm: {{ .Values.storybook.ingress.authRealm | default "ORISO Storybook" | quote }}
+{{- end }}
+{{- $o := get .Values.global "observability" | default dict }}
+{{- $e2e := get $o "e2eTraceIngest" | default dict }}
+{{- if and (get .Values "signoz" | default dict).enabled (get $e2e "enabled") }}
+---
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: traefik-signoz-e2e-auth
+  namespace: {{ $ns }}
+  labels:
+    {{- include "oriso.traefik.labels" . | nindent 4 }}
+spec:
+  basicAuth:
+    secret: {{ required "global.observability.e2eTraceIngest.authSecret must name an existing basic-auth Secret when e2eTraceIngest is enabled" (get $e2e "authSecret") | quote }}
+    realm: "ORISO E2E trace ingest"
+{{- end }}
+{{- end }}
