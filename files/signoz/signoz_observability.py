@@ -154,6 +154,7 @@ ALLOWED_GROUPS = {
     "event_type",
     "k8s.namespace.name",
     "k8s.node.name",
+    "k8s.pod.name",
     "operation",
     "outcome",
     "resource",
