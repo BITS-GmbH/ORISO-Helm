@@ -33,6 +33,30 @@ kubectl get endpointslice -n default -l kubernetes.io/service-name=kubernetes \
 On Dev (16 Dec 2026) it is `10.0.0.2`. If the control plane gets more servers,
 list each one, or use the node subnet.
 
+## Secret access
+
+The chart's default ClusterRole lets Traefik read Secrets in every namespace.
+`rbac.namespaced: true` replaces it with Roles in `traefik` and the provider
+namespaces (`caritas`) only, the same scope as the ingress-nginx controller had
+([Helm #536](https://github.com/OpenResilienceInitiative/ORISO-Helm/issues/536)).
+It also sets `disableClusterScopeResources` on both providers, so Traefik no
+longer reads IngressClasses or Nodes. That is fine on Dev: every route Traefik
+serves is an `IngressRoute` in `caritas`, and the Ingress provider's
+`publishedService` is off. Per the upstream chart, IngressClass objects,
+NodePortLB and the Gateway provider can't be used in this mode.
+
+Applied on Dev on 16 Dec 2026 (release revision 4):
+
+```yaml
+rbac:
+  namespaced: true
+```
+
+Check: `kubectl auth can-i list secrets -n kube-system
+--as=system:serviceaccount:traefik:traefik` → `no`; `-n caritas` → `yes`;
+`kubectl get clusterrole traefik-traefik` → NotFound. Roll back with
+`rbac.namespaced: false` and the same `helm upgrade`.
+
 ## Values to add to `/root/traefik-values.yaml`
 
 ```yaml
@@ -106,7 +130,7 @@ chart version:
 ```sh
 cp /root/traefik-values.yaml /root/traefik-values.yaml.bak-756-$(date -u +%Y%m%dT%H%M%SZ)
 helm -n traefik get values traefik -o yaml > /root/traefik-release-values.bak-756-$(date -u +%Y%m%dT%H%M%SZ).yaml
-helm upgrade traefik traefik/traefik --version 43.1.0 -n traefik -f /root/traefik-values.yaml
+helm upgrade traefik traefik --repo https://traefik.github.io/charts --version 43.1.0 -n traefik -f /root/traefik-values.yaml
 kubectl -n traefik rollout status deployment/traefik
 ```
 
