@@ -116,6 +116,7 @@ spec:
         - protocol: TCP
           port: 10250
 {{- end }}
+{{- /* shortcut: IPv4 only; add ::/0 (minus fc00::/7, fe80::/10) once a cluster runs dual-stack. */ -}}
 {{- range $name, $labels := get $config "internetPods" | default dict }}
 {{- if $labels }}
 ---
