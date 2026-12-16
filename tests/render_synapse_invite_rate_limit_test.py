@@ -5,8 +5,8 @@ Every new enquiry gets an agency holding room, and UserService invites every
 counsellor of the agency into it. With Synapse's shipped invite limits a single
 enquiry of a ~17-counsellor agency exhausts the room budget, and counsellors and
 supervisors who receive many invites hit the per-user limit (~5.5 minutes per
-invite). The chart must render rc_invites from values, fall back to Synapse's
-shipped defaults when nothing is set, and Dev must carry its raised values.
+invite). The chart must render rc_invites from values, fall back to
+ORISO defaults when nothing is set, and preserve explicit environment overrides.
 """
 
 from __future__ import annotations
@@ -20,22 +20,17 @@ import yaml
 CHART_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 HELM_TIMEOUT_SECONDS = 180
 
-# Synapse's shipped rc_invites defaults (homeserver config documentation).
-SYNAPSE_DEFAULTS = {
-    "per_room": {"per_second": 0.3, "burst_count": 10},
-    "per_user": {"per_second": 0.003, "burst_count": 5},
-    "per_issuer": {"per_second": 0.3, "burst_count": 10},
-}
-DEV_INVITE_LIMITS = {
+# ORISO defaults match the raised limits already used on Dev.
+ORISO_INVITE_DEFAULTS = {
     "per_room": {"per_second": 1.0, "burst_count": 40},
     "per_user": {"per_second": 0.1, "burst_count": 20},
     "per_issuer": {"per_second": 1.0, "burst_count": 40},
 }
 HOLDING_ROOM_COUNSELLORS = 17
-# Synapse's shipped rc_message: also limits room creation and membership events per user
+# rc_message: also limits room creation and membership events per user
 # (ORISO-UserService#1737: the agency account's backfill invites used it up, so the next
 # enquiry's room creation was refused with a ~3 s retry).
-SYNAPSE_MESSAGE_DEFAULT = {"per_second": 0.2, "burst_count": 10}
+ORISO_MESSAGE_DEFAULT = {"per_second": 1, "burst_count": 60}
 
 
 def render_documents(*extra: str) -> list[dict]:
@@ -78,20 +73,20 @@ def render_homeserver(*extra: str) -> dict:
 def main() -> int:
     failures: list[str] = []
     cases = {
-        "default values keep Synapse's shipped invite limits": ([], SYNAPSE_DEFAULTS),
+        "default values use ORISO invite limits": ([], ORISO_INVITE_DEFAULTS),
         # A deployment values file without the keys must not lose the limit.
-        "values without rateLimits": (["--set", "matrix.rateLimits=null"], SYNAPSE_DEFAULTS),
+        "values without rateLimits": (["--set", "matrix.rateLimits=null"], ORISO_INVITE_DEFAULTS),
         "override": (
             [
                 "--set",
-                "matrix.rateLimits.invitesPerRoom.burstCount=40",
+                "matrix.rateLimits.invitesPerRoom.burstCount=7",
                 "--set",
                 "matrix.rateLimits.invitesPerUser.perSecond=0.05",
             ],
             {
-                **SYNAPSE_DEFAULTS,
-                "per_room": {"per_second": 0.3, "burst_count": 40},
-                "per_user": {"per_second": 0.05, "burst_count": 5},
+                **ORISO_INVITE_DEFAULTS,
+                "per_room": {"per_second": 1, "burst_count": 7},
+                "per_user": {"per_second": 0.05, "burst_count": 20},
             },
         ),
     }
@@ -101,11 +96,11 @@ def main() -> int:
             failures.append(f"{name}: expected rc_invites {expected}, got {actual}")
 
     message_cases = {
-        "default rc_message": ([], SYNAPSE_MESSAGE_DEFAULT),
-        "rc_message without rateLimits": (["--set", "matrix.rateLimits=null"], SYNAPSE_MESSAGE_DEFAULT),
+        "default rc_message": ([], ORISO_MESSAGE_DEFAULT),
+        "rc_message without rateLimits": (["--set", "matrix.rateLimits=null"], ORISO_MESSAGE_DEFAULT),
         "rc_message override": (
-            ["--set", "matrix.rateLimits.messages.burstCount=60"],
-            {"per_second": 0.2, "burst_count": 60},
+            ["--set", "matrix.rateLimits.messages.burstCount=7"],
+            {"per_second": 1, "burst_count": 7},
         ),
     }
     for name, (extra, expected) in message_cases.items():
@@ -114,17 +109,47 @@ def main() -> int:
             failures.append(f"{name}: expected rc_message {expected}, got {actual}")
 
     joins_cases = {
-        "default rc_joins_per_room": ([], {"per_second": 1, "burst_count": 10}),
-        "rc_joins_per_room without rateLimits": (["--set", "matrix.rateLimits=null"], {"per_second": 1, "burst_count": 10}),
+        "default rc_joins_per_room": ([], {"per_second": 5, "burst_count": 100}),
+        "rc_joins_per_room without rateLimits": (["--set", "matrix.rateLimits=null"], {"per_second": 5, "burst_count": 100}),
         "rc_joins_per_room override": (
-            ["--set", "matrix.rateLimits.joinsPerRoom.burstCount=100"],
-            {"per_second": 1, "burst_count": 100},
+            ["--set", "matrix.rateLimits.joinsPerRoom.burstCount=7"],
+            {"per_second": 5, "burst_count": 7},
         ),
     }
     for name, (extra, expected) in joins_cases.items():
         actual = render_homeserver(*extra).get("rc_joins_per_room")
         if actual != expected:
             failures.append(f"{name}: expected rc_joins_per_room {expected}, got {actual}")
+
+    partial = render_homeserver(
+        "--set-json", 'matrix.rateLimits={"messages":{"perSecond":0.5}}',
+    )
+    if partial.get("rc_message") != {"per_second": 0.5, "burst_count": 60}:
+        failures.append(f"Partial message override lost defaults: {partial.get('rc_message')}")
+    if partial.get("rc_invites") != ORISO_INVITE_DEFAULTS:
+        failures.append("Partial rateLimits lost invite fallbacks")
+    if partial.get("rc_joins_per_room") != {"per_second": 5, "burst_count": 100}:
+        failures.append("Partial rateLimits lost join fallbacks")
+
+    # Existing environments may deliberately retain the old, lower limits.
+    legacy = render_homeserver(
+        "--set-json",
+        'matrix.rateLimits={"invitesPerRoom":{"perSecond":0.3,"burstCount":10},'
+        '"invitesPerUser":{"perSecond":0.003,"burstCount":5},'
+        '"invitesPerIssuer":{"perSecond":0.3,"burstCount":10},'
+        '"messages":{"perSecond":0.2,"burstCount":10},'
+        '"joinsPerRoom":{"perSecond":1,"burstCount":10}}',
+    )
+    if legacy.get("rc_invites") != {
+        "per_room": {"per_second": 0.3, "burst_count": 10},
+        "per_user": {"per_second": 0.003, "burst_count": 5},
+        "per_issuer": {"per_second": 0.3, "burst_count": 10},
+    }:
+        failures.append("Explicit lower invite limits were not preserved")
+    if legacy.get("rc_message") != {"per_second": 0.2, "burst_count": 10}:
+        failures.append("Explicit lower message limits were not preserved")
+    if legacy.get("rc_joins_per_room") != {"per_second": 1, "burst_count": 10}:
+        failures.append("Explicit lower join limits were not preserved")
 
     # rc_login must be untouched by the new block.
     login = render_homeserver().get("rc_login")
@@ -138,8 +163,8 @@ def main() -> int:
     # the Dev overlay, including the recipient burst that can delay supervisors.
     dev = render_homeserver("-f", os.path.join(CHART_DIR, "values-dev.yaml"))
     actual_invites = dev.get("rc_invites")
-    if actual_invites != DEV_INVITE_LIMITS:
-        failures.append(f"Dev: expected rc_invites {DEV_INVITE_LIMITS}, got {actual_invites}")
+    if actual_invites != ORISO_INVITE_DEFAULTS:
+        failures.append(f"Dev: expected rc_invites {ORISO_INVITE_DEFAULTS}, got {actual_invites}")
 
     messages = dev.get("rc_message") or {}
     if messages.get("burst_count", 0) < 3 * HOLDING_ROOM_COUNSELLORS:

@@ -254,24 +254,27 @@ matrix:
     loginAccount:
       perSecond: 0.1
       burstCount: 20
-    # Synapse rc_invites, shipped defaults (ORISO-UserService#1736). Raise them
-    # per environment: a new enquiry invites every counsellor of the agency into
-    # its holding room. invitesPerUser limits invites RECEIVED by one user.
+    # ORISO defaults match the raised Dev limits: enquiry backfills and call
+    # setup send invitations and membership events in bursts. Environments can
+    # override each field; existing explicit lower limits remain in effect.
+    # Apply the chart and restart Synapse to load changes.
+    # invitesPerUser limits invites RECEIVED by one user.
     invitesPerRoom:
-      perSecond: 0.3
-      burstCount: 10
+      perSecond: 1
+      burstCount: 40
     invitesPerUser:
-      perSecond: 0.003
-      burstCount: 5
+      perSecond: 0.1
+      burstCount: 20
     invitesPerIssuer:
-      perSecond: 0.3
-      burstCount: 10
-    # Synapse rc_message, shipped defaults (ORISO-UserService#1737): also limits a
-    # user's room creation and membership events, which the agency service account
-    # sends in bursts for every new enquiry.
+      perSecond: 1
+      burstCount: 40
+    # rc_message also limits room creation and membership events.
     messages:
-      perSecond: 0.2
-      burstCount: 10
+      perSecond: 1
+      burstCount: 60
+    joinsPerRoom:
+      perSecond: 5
+      burstCount: 100
   # Per-IP limit at the ingress for logins from outside the cluster. Browsers do
   # not log in here; they get their Matrix token from UserService.
   loginRateLimit:
