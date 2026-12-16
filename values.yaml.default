@@ -430,6 +430,34 @@ networkPolicies:
   # decides how hostNetwork LiveKit is admitted.
   namespaceIngress:
     enabled: false
+  # Default-deny egress for the release namespace (templates/network-policies/namespace-egress.yaml).
+  # Inventory the installation's outgoing connections before enabling.
+  namespaceEgress:
+    enabled: false
+    # Node address ranges: the Kubernetes API (after DNAT) and the kubelet. Required when enabled.
+    nodeCidrs: []
+    # API server port on the nodes (k3s 6443).
+    apiServerPort: 6443
+    # Pods that may reach the public internet (IPv4 only), by name -> pod labels.
+    # Set an entry to null in an environment file to drop it.
+    internetPods:
+      # SMTP (configured in Admin Settings, so host and port are unknown to the chart)
+      keycloak: {app: keycloak}
+      userservice: {app: userservice}
+      agencyservice: {app: agencyservice}
+      consultingtypeservice: {app: consultingtypeservice}
+      tenantservice: {app: tenantservice}
+      addonservice: {app: addonservice}
+      # Push and federation
+      matrix-synapse: {app: matrix-synapse}
+      # ClamAV signature updates and the AI scanning API
+      media-scanner: {app: media-scanner}
+      # WebRTC media when LiveKit runs without hostNetwork
+      livekit: {app: livekit}
+      # Alert channels (webhooks, mail)
+      signoz: {app.kubernetes.io/name: signoz, app.kubernetes.io/component: signoz}
+    # Extra egress rules for the base policy (NetworkPolicy egress rule format).
+    extraEgress: []
 
 # MariaDB
 online-counseling-mariadb:

@@ -1,0 +1,144 @@
+{{- /*
+Namespace default-deny for egress (Helm#756). Off by default.
+
+With it on, a pod in the release namespace may only open connections to:
+- cluster DNS (kube-system, k8s-app=kube-dns);
+- pods in this namespace, and the ClickHouse/ZooKeeper namespaces when they live elsewhere;
+- the ingress controller: services call the public URL (e.g. Keycloak), which loops
+  back to the controller pods after DNAT;
+- the Kubernetes API on `nodeCidrs` (the API server address after DNAT);
+- the kubelet on `nodeCidrs`, for the SigNoz node agent only;
+- the public internet (no private, CGNAT or link-local range, so no cloud metadata
+  service), for the pods listed in `internetPods` only;
+- anything in `extraEgress`.
+The two matrixrtc pods keep their own, narrower egress policies. hostNetwork pods
+(LiveKit on Dev) are not subject to NetworkPolicy.
+*/ -}}
+{{- $config := get (get .Values "networkPolicies" | default dict) "namespaceEgress" | default dict -}}
+{{- $enabled := dig "enabled" false $config -}}
+{{- if not (kindIs "bool" $enabled) -}}
+{{- fail "networkPolicies.namespaceEgress.enabled must be a boolean" -}}
+{{- end -}}
+{{- if $enabled }}
+{{- $nodeCidrs := get $config "nodeCidrs" | default list }}
+{{- if not $nodeCidrs }}
+{{- fail "networkPolicies.namespaceEgress.nodeCidrs must list the node address ranges (Kubernetes API and kubelet); without them the API clients and the SigNoz node agent are cut off" }}
+{{- end }}
+{{- /* Namespaces other than this one that hold SigNoz storage (same rules as namespace-ingress.yaml). */ -}}
+{{- $elsewhere := list }}
+{{- if and .Values.signoz.enabled .Values.signoz.clickhouse.enabled }}
+{{- $elsewhere = append $elsewhere (include "clickhouse.namespace" .Subcharts.signoz.Subcharts.clickhouse) }}
+{{- $zookeeper := get .Values.signoz.clickhouse "zookeeper" | default dict }}
+{{- if dig "enabled" true $zookeeper }}
+{{- $elsewhere = append $elsewhere (get $zookeeper "namespaceOverride" | default .Release.Namespace) }}
+{{- end }}
+{{- end }}
+{{- $elsewhere = without ($elsewhere | uniq) .Release.Namespace }}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: namespace-default-deny-egress
+  namespace: {{ .Release.Namespace }}
+spec:
+  podSelector: {}
+  policyTypes: [Egress]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: namespace-egress
+  namespace: {{ .Release.Namespace }}
+spec:
+  # Every pod except the two matrixrtc pods, whose own egress policies are narrower
+  # (policies add up, so selecting them here would widen theirs).
+  podSelector:
+    matchExpressions:
+      - key: app
+        operator: NotIn
+        values:
+          - matrixrtc-auth-policy-gateway
+          - matrixrtc-authorization-service
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+    - to:
+        - podSelector: {}
+        {{- if $elsewhere }}
+        - namespaceSelector:
+            matchExpressions:
+              - key: kubernetes.io/metadata.name
+                operator: In
+                values: {{ $elsewhere | toJson }}
+        {{- end }}
+    - to:
+        {{- include "oriso.matrixrtc.ingressControllerPeer" . | nindent 8 }}
+    - to:
+        {{- range $nodeCidrs }}
+        - ipBlock:
+            cidr: {{ . | quote }}
+        {{- end }}
+      ports:
+        - protocol: TCP
+          port: {{ int (dig "apiServerPort" 6443 $config) }}
+    {{- with get $config "extraEgress" }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+{{- if eq (include "oriso.signozCollector.enabled" .) "true" }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: signoz-node-agent-kubelet-egress
+  namespace: {{ .Release.Namespace }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "oriso.signozCollector.selectorLabels" (dict "root" $ "component" "otel-agent") | nindent 6 }}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        {{- range $nodeCidrs }}
+        - ipBlock:
+            cidr: {{ . | quote }}
+        {{- end }}
+      ports:
+        - protocol: TCP
+          port: 10250
+{{- end }}
+{{- range $name, $labels := get $config "internetPods" | default dict }}
+{{- if $labels }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ printf "internet-egress-%s" $name | trunc 63 | trimSuffix "-" }}
+  namespace: {{ $.Release.Namespace }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- toYaml $labels | nindent 6 }}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except:
+              - 10.0.0.0/8
+              - 172.16.0.0/12
+              - 192.168.0.0/16
+              - 100.64.0.0/10
+              - 169.254.0.0/16
+{{- end }}
+{{- end }}
+{{- end }}
