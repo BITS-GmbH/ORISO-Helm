@@ -172,35 +172,35 @@ data:
     # holding room and UserService invites every counsellor of the agency into
     # it, so one enquiry can exceed the shipped per-room/per-issuer burst of 10,
     # and a counsellor or supervisor invited into many new rooms hits the
-    # shipped per-user rate of one invite per ~5.5 minutes. Defaults below are
-    # Synapse's shipped values; deployments raise them in their values file.
+    # shipped per-user rate of one invite per ~5.5 minutes. ORISO defaults below
+    # match Dev; explicit environment values still override them.
     rc_invites:
       per_room:
-        per_second: {{ dig "invitesPerRoom" "perSecond" 0.3 $rateLimits }}
-        burst_count: {{ dig "invitesPerRoom" "burstCount" 10 $rateLimits }}
+        per_second: {{ dig "invitesPerRoom" "perSecond" 1 $rateLimits }}
+        burst_count: {{ dig "invitesPerRoom" "burstCount" 40 $rateLimits }}
       per_user:
-        per_second: {{ dig "invitesPerUser" "perSecond" 0.003 $rateLimits }}
-        burst_count: {{ dig "invitesPerUser" "burstCount" 5 $rateLimits }}
+        per_second: {{ dig "invitesPerUser" "perSecond" 0.1 $rateLimits }}
+        burst_count: {{ dig "invitesPerUser" "burstCount" 20 $rateLimits }}
       per_issuer:
-        per_second: {{ dig "invitesPerIssuer" "perSecond" 0.3 $rateLimits }}
-        burst_count: {{ dig "invitesPerIssuer" "burstCount" 10 $rateLimits }}
+        per_second: {{ dig "invitesPerIssuer" "perSecond" 1 $rateLimits }}
+        burst_count: {{ dig "invitesPerIssuer" "burstCount" 40 $rateLimits }}
 
     # rc_message (ORISO-UserService#1737). Besides messages it limits each user's
     # room creation and membership events. The agency service account invites a
     # department into every new enquiry's holding room and then creates the next
     # enquiry's room, so the shipped 0.2/s burst 10 refused that creation with a
-    # ~3 s retry on Dev. Defaults are Synapse's shipped values.
+    # ~3 s retry on Dev. ORISO defaults match the raised Dev limits.
     rc_message:
-      per_second: {{ dig "messages" "perSecond" 0.2 $rateLimits }}
-      burst_count: {{ dig "messages" "burstCount" 10 $rateLimits }}
+      per_second: {{ dig "messages" "perSecond" 1 $rateLimits }}
+      burst_count: {{ dig "messages" "burstCount" 60 $rateLimits }}
 
     # rc_joins_per_room (ORISO-UserService#1744). Every enquiry joins its asker
     # and the agency helpers into the shared agency holding room, so busy
     # agencies exceed the shipped 1/s burst 10 per room; Synapse answered 429
-    # and left Dev session 258 without a room. Defaults are Synapse's shipped values.
+    # and left Dev session 258 without a room. ORISO defaults match Dev.
     rc_joins_per_room:
-      per_second: {{ dig "joinsPerRoom" "perSecond" 1 $rateLimits }}
-      burst_count: {{ dig "joinsPerRoom" "burstCount" 10 $rateLimits }}
+      per_second: {{ dig "joinsPerRoom" "perSecond" 5 $rateLimits }}
+      burst_count: {{ dig "joinsPerRoom" "burstCount" 100 $rateLimits }}
 
     # Enable Sliding Sync (Matrix 2.0) for INSTANT real-time synchronization
     # MSC4140 delayed events let Element Call schedule a crash-safe leave event.
