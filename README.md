@@ -187,11 +187,14 @@ unquoted boolean `false` separately. Confirm the effective mode and catalogue
 results for two tenants before enabling the new AgencyService client. Keep
 the original value when a shared catalogue is intended.
 
-When enabled for per-tenant catalogues, AgencyService receives
-`CONSULTING_TYPE_SERVICE_SCOPED_API_URL=http://consultingtypeservice:8080`.
-The short name resolves in the release namespace. A dotted hostname would be
-treated as a tenant subdomain. The existing `CONSULTING_TYPE_SERVICE_API_URL`
-and both UserService agency URLs stay unchanged.
+With the client enabled for per-tenant catalogues, `agencyService.scopedTopicsUrl`
+sets `CONSULTING_TYPE_SERVICE_SCOPED_API_URL` on AgencyService. The default in
+`values.yaml.default` is `http://consultingtypeservice:8080`. Use a trusted Service
+in the release namespace. The URL accepts HTTP or HTTPS, a short Service name and
+an optional port from 1 to 65535. A dotted hostname would select a tenant subdomain
+before the tenant header. The chart rejects such names, credentials and paths on
+this client. The existing `CONSULTING_TYPE_SERVICE_API_URL` and both UserService
+agency URLs stay unchanged.
 
 Verify a platform administrator's search against two distinct tenant catalogues,
 then verify that a tenant administrator still sees only authorized agencies.

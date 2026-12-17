@@ -11,6 +11,7 @@ SCOPED = "CONSULTING_TYPE_SERVICE_SCOPED_API_URL"
 LEGACY = "CONSULTING_TYPE_SERVICE_API_URL"
 SINGLE = "global.multitenancyWithSingleDomainEnabled"
 OPT_IN = "agencyService.scopedTopicsEnabled"
+URL = "agencyService.scopedTopicsUrl"
 FLAGS = ("--namespace", "topic-check") + tuple(
     arg
     for service in (AGENCY, TOPICS, "userservice")
@@ -20,7 +21,10 @@ FLAGS = ("--namespace", "topic-check") + tuple(
 
 
 class AgencyTopicsTest(unittest.TestCase):
-    def check_mode(self, *args, single, tenant_catalogues, scoped):
+    def check_mode(
+        self, *args, single, tenant_catalogues, scoped,
+        expected_url="http://consultingtypeservice:8080",
+    ):
         result, docs = render(*FLAGS, *args, task_identity=False)
         self.assertEqual(result.returncode, 0, result.stderr)
 
@@ -46,7 +50,7 @@ class AgencyTopicsTest(unittest.TestCase):
             {"name": "agencyservice-configmap-env", "key": LEGACY},
         )
         if scoped:
-            self.assertEqual(config(AGENCY).get(SCOPED), "http://consultingtypeservice:8080")
+            self.assertEqual(config(AGENCY).get(SCOPED), expected_url)
             self.assertEqual(
                 env(AGENCY)[SCOPED]["valueFrom"]["configMapKeyRef"],
                 {"name": "agencyservice-configmap-env", "key": SCOPED, "optional": True},
@@ -66,6 +70,29 @@ class AgencyTopicsTest(unittest.TestCase):
         ):
             with self.subTest(args=args):
                 self.check_mode(*args, single=single, tenant_catalogues=catalogues, scoped=scoped)
+
+    def test_only_the_enabled_agency_client_receives_the_environment_url(self):
+        for url in ("http://catalogue-v2:8091", "https://topics"):
+            with self.subTest(url=url):
+                self.check_mode(
+                    "--set", f"{SINGLE}=false,{OPT_IN}=true", "--set-string", f"{URL}={url}",
+                    single="false", tenant_catalogues="true", scoped=True, expected_url=url,
+                )
+        self.check_mode(
+            "--set-string", f"{URL}=unused", "--set", f"{SINGLE}=false",
+            single="false", tenant_catalogues="true", scoped=False,
+        )
+
+    def test_scoped_url_requires_a_short_service_name_without_subdomain_or_path(self):
+        for url in ("", "http://topics.svc:8080", "http://topics/path", "http://topics:0",
+                    "https://topics:65536", "http://user@topics:8080", "invalid"):
+            with self.subTest(url=url):
+                result, _ = render(
+                    *FLAGS, "--set", f"{SINGLE}=false,{OPT_IN}=true", "--set-string", f"{URL}={url}",
+                    task_identity=False,
+                )
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(URL, result.stderr)
 
     def test_upgrading_a_legacy_quoted_false_does_not_change_the_catalogue(self):
         for opt_in in ((), ("--set", f"{OPT_IN}=false")):

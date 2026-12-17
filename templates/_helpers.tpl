@@ -643,6 +643,17 @@ affects all ConsultingTypeService routes and requires a separate migration.
 {{- and $enabled (eq (include "oriso.topicMultitenancyEnabled" .) "true") -}}
 {{- end -}}
 
+{{/* Only evaluate for an enabled scoped client. A dotted host selects a tenant subdomain. */}}
+{{- define "oriso.agencyScopedTopicsUrl" -}}
+{{- $name := "agencyService.scopedTopicsUrl" -}}
+{{- $url := dig "scopedTopicsUrl" "" .Values.agencyService -}}
+{{- if or (not (kindIs "string" $url)) (not (regexMatch "^https?://[a-z][a-z0-9-]*(:[0-9]+)?$" $url)) -}}
+{{- fail (printf "%s must be an HTTP(S) URL with a short Service name, optional port and no path" $name) -}}
+{{- end -}}
+{{- include "oriso.validateHost" (list $name (regexReplaceAll "^https?://" $url "")) -}}
+{{- $url -}}
+{{- end -}}
+
 {{/*
 agencyService.deletionAuditOutboxEnabled as a real boolean, read once for both services (#459).
 AgencyService adds DELETION_AUDIT_READ when it is on, UserService pulls the outbox when it is on.

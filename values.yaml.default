@@ -647,6 +647,8 @@ agencyService:
   # Enable only after both services support scoped topic reads. Shared catalogues
   # keep the original client. See "Agency search and tenant topics" in README.md.
   scopedTopicsEnabled: false
+  # The tenant header requires a short Service name in the release namespace.
+  scopedTopicsUrl: "http://consultingtypeservice:8080"
 
   keycloakResource: "agency-service"
 

@@ -53,8 +53,7 @@ data:
   SPRING_PROFILES_ACTIVE: {{ .Values.agencyService.springProfilesActive }}
   CONSULTING_TYPE_SERVICE_API_URL: "http://consultingtypeservice.{{ .Release.Namespace }}:8080"
   {{- if eq (include "oriso.agencyScopedTopicsEnabled" .) "true" }}
-  # A dotted host triggers tenant subdomain resolution before the tenantId header.
-  CONSULTING_TYPE_SERVICE_SCOPED_API_URL: "http://consultingtypeservice:8080"
+  CONSULTING_TYPE_SERVICE_SCOPED_API_URL: {{ include "oriso.agencyScopedTopicsUrl" . | quote }}
   {{- end }}
   TENANT_SERVICE_API_URL: "http://tenantservice.{{ .Release.Namespace }}:8081"
   MULTITENANCY_ENABLED: {{ .Values.global.multitenancyEnabled | quote }}
