@@ -644,6 +644,9 @@ agencyService:
   # than ORISO-AgencyService#356 refuses to start once DELETION_AUDIT_READ is required. Switch this
   # on in the same release that deploys that image; until then the outbox stays unreadable.
   deletionAuditOutboxEnabled: false
+  # Enable only after both services support scoped topic reads. Shared catalogues
+  # keep the original client. See "Agency search and tenant topics" in README.md.
+  scopedTopicsEnabled: false
 
   keycloakResource: "agency-service"
 

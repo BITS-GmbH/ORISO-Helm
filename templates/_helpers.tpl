@@ -615,6 +615,35 @@ Browser Web Vitals ingest URL, or "" when browser telemetry is off.
 {{- end -}}
 
 {{/*
+Preserve the deployed catalogue mode. Helm treats a non-empty string, including
+"false", as true in the original single-domain conditional. Changing that setting
+affects all ConsultingTypeService routes and requires a separate migration.
+*/}}
+{{- define "oriso.topicMultitenancyEnabled" -}}
+{{- $multitenancy := dig "multitenancyEnabled" false .Values.global | toString | lower -}}
+{{- $singleDomain := dig "multitenancyWithSingleDomainEnabled" false .Values.global | toString | lower -}}
+{{- if not (has $multitenancy (list "true" "false")) -}}
+{{- fail "global.multitenancyEnabled must be true or false" -}}
+{{- end -}}
+{{- if not (has $singleDomain (list "true" "false")) -}}
+{{- fail "global.multitenancyWithSingleDomainEnabled must be true or false" -}}
+{{- end -}}
+{{- and (eq $multitenancy "true") (not .Values.global.multitenancyWithSingleDomainEnabled) -}}
+{{- end -}}
+
+{{- define "oriso.agencyScopedTopicsEnabled" -}}
+{{- $enabled := dig "scopedTopicsEnabled" false .Values.agencyService -}}
+{{- if not (kindIs "bool" $enabled) -}}
+{{- fail "agencyService.scopedTopicsEnabled must be a boolean" -}}
+{{- end -}}
+{{- $singleDomain := .Values.global.multitenancyWithSingleDomainEnabled -}}
+{{- if and $enabled (kindIs "string" $singleDomain) (eq ($singleDomain | lower) "false") -}}
+{{- fail "Migrate global.multitenancyWithSingleDomainEnabled to an unquoted boolean before enabling agencyService.scopedTopicsEnabled" -}}
+{{- end -}}
+{{- and $enabled (eq (include "oriso.topicMultitenancyEnabled" .) "true") -}}
+{{- end -}}
+
+{{/*
 agencyService.deletionAuditOutboxEnabled as a real boolean, read once for both services (#459).
 AgencyService adds DELETION_AUDIT_READ when it is on, UserService pulls the outbox when it is on.
 A quoted "false" (--set-string, or quotes in an override file) is truthy in a template `if` but

@@ -43,13 +43,8 @@ data:
   # No push helper (Helm#420): the keycloak-reconcile-smtp Jobs pull saved settings and acknowledge.
   SMTP_RECONCILE_URL: ""
   SETTING_MAIN_TENANT_SUBDOMAIN_FOR_SINGLE_DOMAIN_MULTITENANCY: {{ .Values.global.keycloak.realm}}
-  SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_ISSUER_URI: {{ .Values.global.springSecurityOAuth2ResourceserverJWTIssuerURI }}   
-
-{{- if .Values.global.multitenancyWithSingleDomainEnabled }}
-  MULTITENANCY_ENABLED: "false"
-{{- else }}
-  MULTITENANCY_ENABLED: {{ .Values.global.multitenancyEnabled | quote }}
-{{- end }}
+  SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_ISSUER_URI: {{ .Values.global.springSecurityOAuth2ResourceserverJWTIssuerURI }}
+  MULTITENANCY_ENABLED: {{ include "oriso.topicMultitenancyEnabled" . | quote }}
   # DPA_SIGN_FRONTEND_BASE_URL is the app frontend base URL embedded in the
   # DPA-signing email. Same origin as APP_BASE_URL, so both derive from the
   # validated global.domainName (scheme from global.enableTls) instead of a
