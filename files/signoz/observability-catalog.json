@@ -45,7 +45,10 @@
         {"id": "pod-memory-limit", "title": "Memory use as a share of the pod limit", "metric": "k8s.pod.memory_limit_utilization", "timeAggregation": "avg", "spaceAggregation": "max", "groupBy": ["k8s.namespace.name", "k8s.pod.name"], "clusterScoped": true},
         {"id": "http-outcomes", "title": "Java service requests per second by outcome", "metric": "http.server.requests.count", "timeAggregation": "rate", "spaceAggregation": "sum", "groupBy": ["service.name", "outcome"]},
         {"id": "span-calls", "title": "Spans per second by service", "metric": "signoz_calls_total", "timeAggregation": "rate", "spaceAggregation": "sum", "groupBy": ["service.name"]},
-        {"id": "collector-logs", "title": "Collector accepted log records", "metric": "otelcol_receiver_accepted_log_records", "timeAggregation": "rate", "spaceAggregation": "sum", "groupBy": ["service.name"], "clusterScoped": true}
+        {"id": "collector-logs", "title": "Collector accepted log records", "metric": "otelcol_receiver_accepted_log_records", "timeAggregation": "rate", "spaceAggregation": "sum", "groupBy": ["service.name"], "clusterScoped": true},
+        {"id": "http-slowest", "title": "Slowest Java request per service (seconds)", "metric": "http.server.requests.max", "timeAggregation": "max", "spaceAggregation": "max", "groupBy": ["service.name"]},
+        {"id": "agent-metric-send-failures", "title": "Metric points the agents failed to send to SigNoz", "metric": "otelcol_exporter_send_failed_metric_points", "timeAggregation": "rate", "spaceAggregation": "sum", "groupBy": ["service.name"], "clusterScoped": true},
+        {"id": "agent-log-send-failures", "title": "Log records the agents failed to send to SigNoz", "metric": "otelcol_exporter_send_failed_log_records", "timeAggregation": "rate", "spaceAggregation": "sum", "groupBy": ["service.name"], "clusterScoped": true}
       ]
     }
   ],

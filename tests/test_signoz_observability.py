@@ -315,6 +315,9 @@ class AssetContractTest(unittest.TestCase):
             "http-outcomes": ("http.server.requests.count", ["service.name", "outcome"], False),
             "span-calls": ("signoz_calls_total", ["service.name"], False),
             "collector-logs": ("otelcol_receiver_accepted_log_records", ["service.name"], True),
+            "http-slowest": ("http.server.requests.max", ["service.name"], False),
+            "agent-metric-send-failures": ("otelcol_exporter_send_failed_metric_points", ["service.name"], True),
+            "agent-log-send-failures": ("otelcol_exporter_send_failed_log_records", ["service.name"], True),
         }
         for panel_id, (metric, groups, cluster) in expected.items():
             query, = MODULE.dashboard_builder_queries(platform["spec"]["panels"][panel_id])
