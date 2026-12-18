@@ -16,4 +16,10 @@ data:
   ADDONS_LIFECYCLE_ENABLED: {{ dig "lifecycle" "enabled" true .Values.addonService | toString | quote }}
   SPRING_RABBITMQ_HOST: {{ (.Values.userService).springRabbitmqHost | default "rabbitmq" | quote }}
   SPRING_RABBITMQ_PORT: {{ (.Values.userService).springRabbitmqPort | default "5672" | quote }}
+  # OTLP traces/metrics to the SigNoz gateway collector, as for the other Spring Boot services.
+  # Images without the OpenTelemetry starter (before ORISO-AddonService#18) ignore these.
+  MANAGEMENT_OPENTELEMETRY_TRACING_EXPORT_OTLP_ENDPOINT: "http://{{ include "oriso.otlpCollectorHost" . }}/v1/traces"
+  MANAGEMENT_TRACING_EXPORT_OTLP_ENABLED: {{ include "oriso.observabilityEnabled" . | quote }}
+  MANAGEMENT_OTLP_METRICS_EXPORT_URL: "http://{{ include "oriso.otlpCollectorHost" . }}/v1/metrics"
+  MANAGEMENT_OTLP_METRICS_EXPORT_ENABLED: {{ include "oriso.observabilityEnabled" . | quote }}
 {{- end }}
