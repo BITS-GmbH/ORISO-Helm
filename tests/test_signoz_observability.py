@@ -302,6 +302,32 @@ class AssetContractTest(unittest.TestCase):
             "deployment.environment = 'pre-dev' AND k8s.cluster.name = 'oriso-predev'",
         )
 
+    def test_platform_dashboard_carries_the_load_test_view(self) -> None:
+        platform = next(item for item in self.dashboards if item["name"] == "oriso-platform-health-pre-dev")
+        expected = {
+            "node-cpu": ("k8s.node.cpu.usage", ["k8s.node.name"], True),
+            "node-memory": ("k8s.node.memory.working_set", ["k8s.node.name"], True),
+            "pod-cpu-by-pod": ("k8s.pod.cpu.usage", ["k8s.namespace.name", "k8s.pod.name"], True),
+            "pod-memory-by-pod": ("k8s.pod.memory.working_set", ["k8s.namespace.name", "k8s.pod.name"], True),
+            "pod-cpu-limit": ("k8s.pod.cpu_limit_utilization", ["k8s.namespace.name", "k8s.pod.name"], True),
+            "pod-memory-limit": ("k8s.pod.memory_limit_utilization", ["k8s.namespace.name", "k8s.pod.name"], True),
+            # Application metrics carry no k8s.cluster.name, so they are scoped by environment only.
+            "http-outcomes": ("http.server.requests.count", ["service.name", "outcome"], False),
+            "span-calls": ("signoz_calls_total", ["service.name"], False),
+            "collector-logs": ("otelcol_receiver_accepted_log_records", ["service.name"], True),
+            "http-slowest": ("http.server.requests.max", ["service.name"], False),
+            "agent-metric-send-failures": ("otelcol_exporter_send_failed_metric_points", ["service.name"], True),
+            "agent-log-send-failures": ("otelcol_exporter_send_failed_log_records", ["service.name"], True),
+        }
+        for panel_id, (metric, groups, cluster) in expected.items():
+            query, = MODULE.dashboard_builder_queries(platform["spec"]["panels"][panel_id])
+            self.assertEqual(query["aggregations"][0]["metricName"], metric, panel_id)
+            self.assertEqual([field["name"] for field in query["groupBy"]], groups, panel_id)
+            scope = "deployment.environment = 'pre-dev'"
+            if cluster:
+                scope += " AND k8s.cluster.name = 'oriso-predev'"
+            self.assertEqual(query["filter"]["expression"], scope, panel_id)
+
     def test_platform_node_condition_panel_preserves_each_node_status(self) -> None:
         platform = next(item for item in self.dashboards if item["name"] == "oriso-platform-health-pre-dev")
         node = platform["spec"]["panels"]["node-condition"]

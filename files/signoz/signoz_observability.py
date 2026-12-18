@@ -111,6 +111,10 @@ PLATFORM_SIGNALS = {
 }
 OPTIONAL_ALERT_SLUGS = {DEPLOYMENT_IDENTITY_SLUG, HEARTBEAT_SLUG, *PLATFORM_SIGNALS}
 
+# Only user requests produce these, so an idle cluster has none: the conformance
+# proof checks their panels' shape but must not fail an upgrade on missing samples.
+TRAFFIC_METRICS = {"http.server.requests.count", "http.server.requests.max", "signoz_calls_total"}
+
 BROWSER_VITALS_SERVICES = ("frontend", "admin")
 # SigNoz stores histogram observations under .count and the CLS gauge under cls.
 BROWSER_VITALS_METRICS = {
@@ -154,6 +158,7 @@ ALLOWED_GROUPS = {
     "event_type",
     "k8s.namespace.name",
     "k8s.node.name",
+    "k8s.pod.name",
     "operation",
     "outcome",
     "resource",
@@ -1897,7 +1902,8 @@ def prove_conformance(
                 for query in queries:
                     _execute_query(
                         client, query, dashboard_panel=f"{expected['name']} / {panel_id}",
-                        require_samples=expected["name"] not in optional_dashboards,
+                        require_samples=expected["name"] not in optional_dashboards
+                        and query["aggregations"][0].get("metricName") not in TRAFFIC_METRICS,
                     )
 
     listed_alerts = _existing_alerts(client, alerts)

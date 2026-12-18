@@ -754,6 +754,19 @@ class HttpFlowTest(unittest.TestCase):
                 telemetry=False,
             )
 
+    def test_conformance_tolerates_idle_traffic_panels_but_not_missing_resources(self) -> None:
+        """An idle cluster has no request metrics; that alone must not fail the upgrade hook."""
+        self.assertEqual(self._main("--mode", "provision")[0], 0)
+        for metric in MODULE.TRAFFIC_METRICS:
+            self.state.query_results[metric] = [{"queryName": "A", "aggregations": []}]
+        code, printed = self._main("--mode", "provision", "--conformance")
+        self.assertEqual(code, 0)
+        self.assertIn("PASS", printed)
+
+        self.state.query_results["k8s.node.cpu.usage"] = [{"queryName": "A", "aggregations": []}]
+        with self.assertRaisesRegex(RuntimeError, "node-cpu: no fresh numeric samples"):
+            self._main("--mode", "provision", "--conformance")
+
     def test_e2e_dashboards_are_provisioned_and_read_back_when_enabled(self) -> None:
         dashboards, alerts = MODULE.load_assets(
             ROOT / "files" / "signoz", include_e2e=True
