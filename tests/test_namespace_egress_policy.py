@@ -102,6 +102,19 @@ class NamespaceEgressPolicyTest(unittest.TestCase):
         [agent] = [labels for name, labels in self.pods.items() if labels.get("app.kubernetes.io/component") == "otel-agent"]
         self.assertTrue(may_connect(self.policies, agent, 10250, ip=(NODES, NODES)))
 
+    def test_cluster_collector_scrapes_external_cert_manager(self):
+        # values-dev.yaml: externalCertManagerNamespace=cert-manager, appMetrics=true (Helm#757 review).
+        cert_manager = {"app.kubernetes.io/name": "cert-manager", "app.kubernetes.io/component": "controller"}
+        [collector] = [labels for labels in self.pods.values() if labels.get("app.kubernetes.io/component") == "otel-deployment"]
+        self.assertTrue(may_connect(self.policies, collector, "http-metrics", cert_manager, namespace="cert-manager"))
+        self.assertFalse(may_connect(self.policies, collector, 9443, cert_manager, namespace="cert-manager"))
+        for workload, labels in self.pods.items():
+            if labels != collector:
+                with self.subTest(workload=workload):
+                    self.assertFalse(may_connect(self.policies, labels, "http-metrics", cert_manager, namespace="cert-manager"))
+        unset = egress_policies(render(*ADDON, *ENABLED, "--set-string", "global.observability.externalCertManagerNamespace="))
+        self.assertNotIn("signoz-cluster-collector-cert-manager-egress", unset)
+
     def test_internet_only_for_listed_pods_and_never_private_ranges(self):
         internet = {name: p for name, p in self.policies.items() if name.startswith("internet-egress-")}
         self.assertTrue(internet)

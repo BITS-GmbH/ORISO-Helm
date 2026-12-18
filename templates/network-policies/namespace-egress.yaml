@@ -8,6 +8,8 @@ With it on, a pod in the release namespace may only open connections to:
   back to the controller pods after DNAT;
 - the Kubernetes API on `nodeCidrs` (the API server address after DNAT);
 - the kubelet on `nodeCidrs`, for the SigNoz node agent only;
+- the external cert-manager controller's metrics port, for the SigNoz cluster collector only
+  (when `global.observability.externalCertManagerNamespace` and `appMetrics` are set);
 - the public internet (no private, CGNAT or link-local range, so no cloud metadata
   service), for the pods listed in `internetPods` only;
 - anything in `extraEgress`.
@@ -115,6 +117,34 @@ spec:
       ports:
         - protocol: TCP
           port: 10250
+{{- /* Same condition as the prometheus/oriso-cert-manager scrape in files/signoz/otel-cluster-config.yaml. */ -}}
+{{- $certManagerNs := dig "observability" "externalCertManagerNamespace" "" (.Values.global | default dict) }}
+{{- if and $certManagerNs (eq (include "oriso.appMetrics.enabled" .) "true") }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: signoz-cluster-collector-cert-manager-egress
+  namespace: {{ .Release.Namespace }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "oriso.signozCollector.selectorLabels" (dict "root" $ "component" "otel-deployment") | nindent 6 }}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ $certManagerNs | quote }}
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: cert-manager
+              app.kubernetes.io/component: controller
+      ports:
+        # The scrape keeps only the controller's port named http-metrics (9402 by default).
+        - protocol: TCP
+          port: http-metrics
+{{- end }}
 {{- end }}
 {{- /* shortcut: IPv4 only; add ::/0 (minus fc00::/7, fe80::/10) once a cluster runs dual-stack. */ -}}
 {{- range $name, $labels := get $config "internetPods" | default dict }}
