@@ -200,6 +200,55 @@ class DatastoreBackupUnitsTest(unittest.TestCase):
             self.assertRegex(timer["Timer"]["OnCalendar"], r"^\*-\*-\* 02:\d\d:00 UTC$")
             self.assertEqual(timer["Timer"]["Persistent"], "true")
 
+class MariadbRestoreTest(unittest.TestCase):
+    def restore(self, restored_tables, present, defines_tables):
+        def query(*args, **kwargs):
+            sql = args[-1]
+            if "information_schema.tables" in sql:
+                return PostgresRestoreTest.output("".join(f"{s}\t{n}\n" for s, n in restored_tables.items()))
+            if "information_schema.schemata" in sql:
+                return PostgresRestoreTest.output("\n".join(present))
+            self.fail(f"Unexpected MariaDB command: {args}")
+
+        files = [Path(f"{s}.sql.gz.age") for s in ("userservice", "caritas")]
+        with (
+            patch.object(restore, "docker", side_effect=query),
+            patch.object(restore, "start"),
+            patch.object(restore, "wait_until"),
+            patch.object(restore, "pipe_into"),
+            patch.object(restore, "dump_defines_tables", side_effect=lambda path, identity: defines_tables[path.name]) as inspect,
+        ):
+            evidence = restore.restore_mariadb(files, Path("synthetic-identity"), None, "restore-fixture")
+        return evidence, inspect
+
+    def test_an_empty_schema_passes_only_when_its_dump_defines_no_tables(self):
+        evidence, inspect = self.restore({"userservice": 140}, ["userservice", "caritas"], {"caritas.sql.gz.age": False})
+        self.assertEqual(evidence["tablesPerSchema"], {"userservice": 140})
+        self.assertEqual(evidence["emptySchemas"], ["caritas"])
+        # Only the empty schema's dump is read a second time.
+        self.assertEqual([c.args[0].name for c in inspect.call_args_list], ["caritas.sql.gz.age"])
+
+    def test_a_dump_with_tables_that_restores_none_fails(self):
+        with self.assertRaisesRegex(RuntimeError, "schemas without restored tables: caritas"):
+            self.restore({"userservice": 140}, ["userservice", "caritas"], {"caritas.sql.gz.age": True})
+
+    def test_a_schema_missing_after_restore_fails(self):
+        with self.assertRaisesRegex(RuntimeError, "schemas missing after restore: caritas"):
+            self.restore({"userservice": 140}, ["userservice"], {})
+
+    def test_dump_inspection_reads_the_decrypted_statements(self):
+        for dump, expected in ((b"CREATE DATABASE `caritas`;\nUSE `caritas`;\n", False),
+                               (b"CREATE DATABASE `x`;\nCREATE TABLE `t` (id int);\n", True)):
+            with self.subTest(expected=expected):
+                def stream(path, identity, dump=dump):
+                    age = subprocess.Popen([sys.executable, "-c", "pass"], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+                    plain = subprocess.Popen([sys.executable, "-c", f"import sys; sys.stdout.buffer.write({dump!r})"],
+                                             stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+                    return age, plain
+                with patch.object(restore, "decrypted_stream", side_effect=stream):
+                    self.assertIs(restore.dump_defines_tables(Path("x.sql.gz.age"), Path("id")), expected)
+
+
 class PostgresRestoreTest(unittest.TestCase):
     def test_restored_synapse_one_time_keys_are_cleared_before_reporting_evidence(self):
         for archived_keys in (3, 0, None):

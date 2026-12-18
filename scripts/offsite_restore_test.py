@@ -76,6 +76,19 @@ def pipe_into(path, identity, container, command, environment=()):
         raise RuntimeError(f"{path.name}: restore client failed: {restore.stderr.strip()[-300:]}")
 
 
+def dump_defines_tables(path, identity):
+    """Whether a decrypted MariaDB dump contains a CREATE TABLE statement."""
+    age, gunzip = decrypted_stream(path, identity)
+    found = False
+    for line in gunzip.stdout:
+        found = found or line.startswith(b"CREATE TABLE")
+    gunzip.stdout.close()
+    gunzip.communicate(), age.communicate()
+    if age.returncode or gunzip.returncode:
+        raise RuntimeError(f"{path.name}: authentication or gzip check failed (age={age.returncode}, gzip={gunzip.returncode})")
+    return found
+
+
 def wait_until(container, command, seconds=120):
     for _ in range(seconds):
         if docker("exec", container, *command, check=False).returncode == 0:
@@ -102,8 +115,15 @@ def restore_mariadb(files, identity, marker, name):
              f"WHERE table_schema NOT IN ({SYSTEM_SCHEMAS}) GROUP BY table_schema")
     out = docker("exec", "-e", f"MYSQL_PWD={password}", name, "mariadb", "--user=root", "-N", "-B", "-e", query).stdout
     tables = {line.split("\t")[0]: int(line.split("\t")[1]) for line in out.splitlines() if line}
-    expected = {re.sub(r"\.sql\.gz\.age$", "", p.name) for p in files}
-    missing = sorted(s for s in expected if tables.get(s, 0) == 0)
+    dumps = {re.sub(r"\.sql\.gz\.age$", "", p.name): p for p in files}
+    query = f"SELECT schema_name FROM information_schema.schemata WHERE schema_name NOT IN ({SYSTEM_SCHEMAS})"
+    present = set(docker("exec", "-e", f"MYSQL_PWD={password}", name, "mariadb", "--user=root", "-N", "-B", "-e", query).stdout.split())
+    absent = sorted(set(dumps) - present)
+    if absent:
+        raise RuntimeError(f"schemas missing after restore: {', '.join(absent)}")
+    # Dev keeps empty schemas (caritas, uploadservice); only a dump that defines tables must restore some.
+    empty = sorted(s for s in dumps if tables.get(s, 0) == 0)
+    missing = [s for s in empty if dump_defines_tables(dumps[s], identity)]
     if missing:
         raise RuntimeError(f"schemas without restored tables: {', '.join(missing)}")
     marker_rows = None
@@ -111,7 +131,7 @@ def restore_mariadb(files, identity, marker, name):
         schema, table = marker.split(".")
         marker_rows = int(docker("exec", "-e", f"MYSQL_PWD={password}", name, "mariadb", "--user=root", "-N", "-B",
                                  "-e", f"SELECT COUNT(*) FROM `{schema}`.`{table}`").stdout.strip())
-    return {"tablesPerSchema": tables, "markerRows": marker_rows}
+    return {"tablesPerSchema": tables, "emptySchemas": empty, "markerRows": marker_rows}
 
 
 def restore_mongodb(files, identity, marker, name):
