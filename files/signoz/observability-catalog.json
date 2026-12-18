@@ -47,8 +47,10 @@
         {"id": "span-calls", "title": "Spans per second by service", "metric": "signoz_calls_total", "timeAggregation": "rate", "spaceAggregation": "sum", "groupBy": ["service.name"]},
         {"id": "collector-logs", "title": "Collector accepted log records", "metric": "otelcol_receiver_accepted_log_records", "timeAggregation": "rate", "spaceAggregation": "sum", "groupBy": ["service.name"], "clusterScoped": true},
         {"id": "http-slowest", "title": "Slowest Java request per service (seconds)", "metric": "http.server.requests.max", "timeAggregation": "max", "spaceAggregation": "max", "groupBy": ["service.name"]},
-        {"id": "agent-metric-send-failures", "title": "Metric points the agents failed to send to SigNoz", "metric": "otelcol_exporter_send_failed_metric_points", "timeAggregation": "rate", "spaceAggregation": "sum", "groupBy": ["service.name"], "clusterScoped": true},
-        {"id": "agent-log-send-failures", "title": "Log records the agents failed to send to SigNoz", "metric": "otelcol_exporter_send_failed_log_records", "timeAggregation": "rate", "spaceAggregation": "sum", "groupBy": ["service.name"], "clusterScoped": true}
+        {"id": "agent-metric-send-failures", "title": "Metric points the collectors failed to send or write", "metric": "otelcol_exporter_send_failed_metric_points", "timeAggregation": "rate", "spaceAggregation": "sum", "groupBy": ["service.name", "exporter"], "clusterScoped": true},
+        {"id": "agent-log-send-failures", "title": "Log records the collectors failed to send or write", "metric": "otelcol_exporter_send_failed_log_records", "timeAggregation": "rate", "spaceAggregation": "sum", "groupBy": ["service.name", "exporter"], "clusterScoped": true},
+        {"id": "collector-span-write-failures", "title": "Spans the SigNoz collector failed to write", "metric": "otelcol_exporter_send_failed_spans", "timeAggregation": "rate", "spaceAggregation": "sum", "groupBy": ["service.name", "exporter"], "clusterScoped": true},
+        {"id": "collector-export-queue", "title": "Collector export queue size", "metric": "otelcol_exporter_queue_size", "timeAggregation": "avg", "spaceAggregation": "max", "groupBy": ["service.name", "exporter"], "clusterScoped": true}
       ]
     }
   ],

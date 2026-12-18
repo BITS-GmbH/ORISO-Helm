@@ -44,6 +44,20 @@ false, so null, 0 or an empty value must be refused as well. */ -}}
 {{- $pipelines := dig "service" "pipelines" (dict) $collectorConfig -}}
 {{- $_ := unset $pipelines "traces/e2e" -}}
 {{- end -}}
+{{- /* Helm#764: see files/oriso-self-telemetry-policy.yaml. */ -}}
+{{- $selfTelemetry := dig "selfTelemetry" "enabled" false .Values.otelCollector -}}
+{{- if not (kindIs "bool" $selfTelemetry) -}}
+{{- fail "otelCollector.selfTelemetry.enabled must be a boolean" -}}
+{{- end -}}
+{{- if $selfTelemetry -}}
+{{- if $private -}}
+{{- fail "otelCollector.selfTelemetry is not available with otelCollector.privateOtlp: the private policy keeps collector metrics off (Helm#497)" -}}
+{{- end -}}
+{{- if not (regexMatch "^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$" (toString (.Values.clusterName | default ""))) -}}
+{{- fail "otelCollector.selfTelemetry requires signoz.clusterName (lowercase letters, digits, dots, hyphens), the k8s.cluster.name the dashboards filter on" -}}
+{{- end -}}
+{{- $_ := mergeOverwrite $collectorConfig (fromYaml (tpl (.Files.Get "files/oriso-self-telemetry-policy.yaml") .)) -}}
+{{- end -}}
 apiVersion: v1
 kind: ConfigMap
 metadata:

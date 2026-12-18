@@ -757,7 +757,7 @@ class HttpFlowTest(unittest.TestCase):
     def test_conformance_tolerates_idle_traffic_panels_but_not_missing_resources(self) -> None:
         """An idle cluster has no request metrics; that alone must not fail the upgrade hook."""
         self.assertEqual(self._main("--mode", "provision")[0], 0)
-        for metric in MODULE.TRAFFIC_METRICS:
+        for metric in MODULE.SHAPE_ONLY_METRICS:
             self.state.query_results[metric] = [{"queryName": "A", "aggregations": []}]
         code, printed = self._main("--mode", "provision", "--conformance")
         self.assertEqual(code, 0)

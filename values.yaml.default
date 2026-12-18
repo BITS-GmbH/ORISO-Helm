@@ -1107,6 +1107,10 @@ signoz:
     # Chart default: charts/signoz/values.yaml `otelCollector.resources`. Keys set here deep-merge over it
     # (e.g. only limits.memory); `{}` keeps the default.
     resources: {}
+    # The collector's own otelcol_exporter_*/otelcol_receiver_* metrics, so dashboards show whether
+    # ClickHouse writes succeed (Helm#764). Needs signoz.clusterName; not with privateOtlp.
+    selfTelemetry:
+      enabled: false
     ports:
       jaeger-thrift:
         enabled: false

@@ -316,8 +316,11 @@ class AssetContractTest(unittest.TestCase):
             "span-calls": ("signoz_calls_total", ["service.name"], False),
             "collector-logs": ("otelcol_receiver_accepted_log_records", ["service.name"], True),
             "http-slowest": ("http.server.requests.max", ["service.name"], False),
-            "agent-metric-send-failures": ("otelcol_exporter_send_failed_metric_points", ["service.name"], True),
-            "agent-log-send-failures": ("otelcol_exporter_send_failed_log_records", ["service.name"], True),
+            # Agents and the gateway collector (Helm#764); exporter separates sending from ClickHouse writes.
+            "agent-metric-send-failures": ("otelcol_exporter_send_failed_metric_points", ["service.name", "exporter"], True),
+            "agent-log-send-failures": ("otelcol_exporter_send_failed_log_records", ["service.name", "exporter"], True),
+            "collector-span-write-failures": ("otelcol_exporter_send_failed_spans", ["service.name", "exporter"], True),
+            "collector-export-queue": ("otelcol_exporter_queue_size", ["service.name", "exporter"], True),
         }
         for panel_id, (metric, groups, cluster) in expected.items():
             query, = MODULE.dashboard_builder_queries(platform["spec"]["panels"][panel_id])

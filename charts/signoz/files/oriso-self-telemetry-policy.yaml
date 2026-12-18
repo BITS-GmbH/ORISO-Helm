@@ -1,0 +1,42 @@
+# Helm#764: the collector's own exporter, receiver and processor metrics, so dashboards
+# show whether ClickHouse writes succeed. Merged into the collector config when
+# otelCollector.selfTelemetry.enabled is true; rendered with tpl for the cluster name.
+# A pull reader on loopback plus a self-scrape: signoz-otel-collector v0.144.6 rejects
+# a plain-HTTP OTLP push reader and panics on the otlp_http reader.
+receivers:
+  prometheus/self:
+    config:
+      scrape_configs:
+      - job_name: signoz-otel-collector
+        scrape_interval: 30s
+        static_configs:
+        - targets: ["127.0.0.1:8888"]
+processors:
+  resource/self:
+    attributes:
+    # Same labels as the ORISO agents' own metrics, so the dashboard filters match.
+    - {key: service.name, value: signoz-otel-collector, action: upsert}
+    - {key: deployment.environment, value: "${env:ORISO_DEPLOYMENT_ENVIRONMENT}", action: upsert}
+    - {key: k8s.cluster.name, value: {{ .Values.clusterName | quote }}, action: upsert}
+  transform/self:
+    error_mode: propagate
+    metric_statements:
+    # Scraped counters end in _total; the agents push the same metrics without it.
+    - context: metric
+      statements:
+      - replace_pattern(name, "_total$", "")
+service:
+  telemetry:
+    metrics:
+      level: normal
+      readers:
+      - pull:
+          exporter:
+            prometheus:
+              host: 127.0.0.1
+              port: 8888
+  pipelines:
+    metrics/self:
+      receivers: [prometheus/self]
+      processors: [memory_limiter, resource/self, transform/self, batch]
+      exporters: [metadataexporter, signozclickhousemetrics]
