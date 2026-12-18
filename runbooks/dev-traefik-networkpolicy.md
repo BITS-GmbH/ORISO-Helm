@@ -18,6 +18,7 @@ The owner of the Traefik installation applies it.
 | out | `kube-system` `k8s-app=kube-dns` | 53 UDP/TCP | DNS |
 | out | every pod in `caritas` | any | Backends. The providers watch only `caritas` |
 | out | Kubernetes API (after DNAT) | 6443 | Kubernetes CRD and Ingress providers |
+| out | node subnet `10.0.0.0/24` | 7880 | LiveKit (`/livekit/sfu`). It runs on the host network, so its endpoint is a node address, not a pod in `caritas` |
 
 Nothing else. The dashboard (`traefik` entry point, 8080) stays unreachable from
 other pods. With egress closed, Traefik's version check (`checkNewVersion`, on by
@@ -117,10 +118,22 @@ extraObjects:
                 cidr: 10.0.0.2/32
           ports:
             - {protocol: TCP, port: 6443}
+        # LiveKit runs on the host network: its endpoint is a node address.
+        - to:
+            - ipBlock:
+                cidr: 10.0.0.0/24
+          ports:
+            - {protocol: TCP, port: 7880}
 ```
 
 If the `caritas` release later moves its SigNoz collector or Traefik routes to
-another namespace, add that namespace here first.
+another namespace, add that namespace here first. The same goes for any other
+backend on the host network: find them with
+`kubectl -n caritas get endpointslices | grep 10.0.0.`.
+
+Applied on Dev on 18 Dec 2026 (release revision 7). Revision 5, without the
+LiveKit rule, broke calls (`/livekit/sfu` could not reach LiveKit) and was
+rolled back.
 
 ## Apply
 
@@ -141,7 +154,7 @@ do not.
 
 1. Both Traefik pods are Ready (the probes pass).
 2. Public routes: `https://dev.oriso.org/` 200; login; chat; a 1:1 call
-   (`/livekit/jwt`); admin; `/signoz`.
+   (`/livekit/jwt`, `/livekit/sfu`); admin; `/signoz`.
 3. Calls from inside `caritas` to the public URL still work (Keycloak token
    checks, MatrixRTC userinfo): sign-in and the call test above cover them.
 4. SigNoz still receives Traefik metrics (`traefik_*` series in the last
@@ -149,7 +162,10 @@ do not.
 5. From a throwaway pod in `default`: the pod IP on 8443 answers; on 9100 and
    8080 it times out.
 6. From a Traefik pod (`kubectl -n traefik debug` with a shell image, or
-   `wget` if present): `https://1.1.1.1` times out.
+   `wget` if present): `https://1.1.1.1` times out. A throwaway pod with the
+   Traefik labels works too, but wait about 20 seconds after it starts: the
+   policy is applied to a new pod only after a short delay. LiveKit
+   (`http://10.0.0.4:7880`) must answer.
 7. Watch the per-pod REJECT counter on the Traefik nodes during the checks
    (NFLOG "DROP" lines are not drops; see Helm #538).
 
