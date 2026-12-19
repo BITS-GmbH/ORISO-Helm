@@ -57,6 +57,8 @@ class RetentionClickHouseContract(unittest.TestCase):
           <path>{escape(str(self.data))}/</path><users_config>users.xml</users_config>
           <prepare_system_log_tables_on_startup>1</prepare_system_log_tables_on_startup>
           <max_server_memory_usage>805306368</max_server_memory_usage>
+          <!-- Charge this server's allocator, since CI may share a cgroup with other processes. -->
+          <memory_worker_use_cgroup>false</memory_worker_use_cgroup>
           <max_thread_pool_size>128</max_thread_pool_size>
           <background_pool_size>4</background_pool_size>
           <background_schedule_pool_size>8</background_schedule_pool_size>

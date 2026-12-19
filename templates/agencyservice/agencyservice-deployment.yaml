@@ -167,6 +167,15 @@ spec:
                 configMapKeyRef:
                   key: CONSULTING_TYPE_SERVICE_API_URL
                   name: agencyservice-configmap-env
+            {{- if eq (include "oriso.agencyScopedTopicsEnabled" .) "true" }}
+            - name: CONSULTING_TYPE_SERVICE_SCOPED_API_URL
+              valueFrom:
+                configMapKeyRef:
+                  key: CONSULTING_TYPE_SERVICE_SCOPED_API_URL
+                  name: agencyservice-configmap-env
+                  # Previous ReplicaSets can restart after the opt-in is removed.
+                  optional: true
+            {{- end }}
             - name: TENANT_SERVICE_API_URL
               valueFrom:
                 configMapKeyRef:

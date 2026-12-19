@@ -160,6 +160,49 @@ rollout gate that stays off only until the environment's master key Secret and i
 backup exist, and is never switched off afterwards
 ([runbook](runbooks/appointment-encryption-master-key.md)).
 
+### Agency search and tenant topics
+
+Agency search can load topics for several tenants in one request. The chart
+leaves this client off by default. Topic filtering stays on. Use
+`agencyService.scopedTopicsEnabled: true` only after all ConsultingTypeService
+replicas serve `GET /topic/batch/tenants` and AgencyService supports the scoped
+client. Until then, keep the flag unset or `false`. Use a YAML boolean for this
+flag. A quoted value fails the render.
+
+| Global multitenancy | Single domain | ConsultingTypeService catalogue | AgencyService scoped URL |
+|---|---|---|---|
+| Off | Either | Shared | Absent |
+| On | On (default) | Shared | Absent |
+| On | Off | Per tenant | Only with explicit opt-in |
+
+**Check existing overrides before enabling the client.** The table uses YAML
+booleans. A legacy quoted `global.multitenancyWithSingleDomainEnabled: "false"`
+keeps the existing shared catalogue on upgrade. Helm treated this non-empty
+string as true when selecting the ConsultingTypeService mode. The opt-in rejects
+that ambiguous combination.
+
+To use per-tenant catalogues, verify tenant data and the tenant selection of
+**all** ConsultingTypeService clients first. Migrate the domain flag to the
+unquoted boolean `false` separately. Confirm the effective mode and catalogue
+results for two tenants before enabling the new AgencyService client. Keep
+the original value when a shared catalogue is intended.
+
+With the client enabled for per-tenant catalogues, `agencyService.scopedTopicsUrl`
+sets `CONSULTING_TYPE_SERVICE_SCOPED_API_URL` on AgencyService. The default in
+`values.yaml.default` is `http://consultingtypeservice:8080`. Use a trusted Service
+in the release namespace. The URL accepts HTTP or HTTPS, a short Service name and
+an optional port from 1 to 65535. A dotted hostname would select a tenant subdomain
+before the tenant header. The chart rejects such names, credentials and paths on
+this client. The existing `CONSULTING_TYPE_SERVICE_API_URL` and both UserService
+agency URLs stay unchanged.
+
+Verify a platform administrator's search against two distinct tenant catalogues,
+then verify that a tenant administrator still sees only authorized agencies.
+To revert the client, turn the opt-in off and let AgencyService roll out
+before rolling back ConsultingTypeService. Keep the tenant settings unchanged.
+Run `python3 tests/render_agency_scoped_topics_test.py` for the offline wiring
+checks with Helm and PyYAML.
+
 ### Container resources
 
 Every container, including init containers and Jobs, gets CPU and memory
