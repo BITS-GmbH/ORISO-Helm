@@ -56,6 +56,7 @@ class RetentionClickHouseContract(unittest.TestCase):
           <listen_host>127.0.0.1</listen_host><tcp_port>{self.port}</tcp_port>
           <path>{escape(str(self.data))}/</path><users_config>users.xml</users_config>
           <prepare_system_log_tables_on_startup>1</prepare_system_log_tables_on_startup>
+          <memory_worker_use_cgroup>0</memory_worker_use_cgroup>
           <max_server_memory_usage>805306368</max_server_memory_usage>
           <max_thread_pool_size>128</max_thread_pool_size>
           <background_pool_size>4</background_pool_size>
