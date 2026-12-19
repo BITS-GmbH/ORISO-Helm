@@ -85,13 +85,17 @@ def assert_dev(docs: dict[tuple[str, str], dict[str, Any]]) -> None:
     volumes = {v["name"]: v.get("persistentVolumeClaim", {}).get("claimName") for v in pod["volumes"]}
     assert volumes["signoz-db"] == "signoz-db-caritas-signoz-0"
 
-    # Collector: memory_limiter first in every data pipeline, OTLP only. Browser
-    # metrics have their own receiver and a pipeline that filters and relabels.
+    # Collector: memory_limiter first in every data pipeline, OTLP only from
+    # outside the pod. Browser metrics have their own receiver and a pipeline that
+    # filters and relabels. prometheus/self only scrapes the collector's own
+    # loopback metrics (Helm#764).
     collector_cm = docs[("ConfigMap", "caritas-signoz-otel-collector")]
     config = yaml.safe_load(next(iter(collector_cm["data"].values())))
-    assert set(config["receivers"]) == {"otlp", "otlp/rum", "otlp/e2e"}, config["receivers"]
+    assert set(config["receivers"]) == {"otlp", "otlp/rum", "otlp/e2e", "prometheus/self"}, config["receivers"]
+    self_scrape, = config["receivers"]["prometheus/self"]["config"]["scrape_configs"]
+    assert self_scrape["static_configs"] == [{"targets": ["127.0.0.1:8888"]}], self_scrape
     assert config["receivers"]["otlp/rum"]["protocols"]["http"]["max_request_body_size"] == 65536
-    for name in ("traces", "metrics", "logs", "metrics/rum", "traces/e2e"):
+    for name in ("traces", "metrics", "logs", "metrics/rum", "traces/e2e", "metrics/self"):
         pipeline = config["service"]["pipelines"][name]
         assert pipeline["processors"][0] == "memory_limiter", (name, pipeline)
     for name in ("traces", "metrics", "logs"):

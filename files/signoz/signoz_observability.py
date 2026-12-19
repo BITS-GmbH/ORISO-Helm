@@ -111,9 +111,15 @@ PLATFORM_SIGNALS = {
 }
 OPTIONAL_ALERT_SLUGS = {DEPLOYMENT_IDENTITY_SLUG, HEARTBEAT_SLUG, *PLATFORM_SIGNALS}
 
-# Only user requests produce these, so an idle cluster has none: the conformance
-# proof checks their panels' shape but must not fail an upgrade on missing samples.
-TRAFFIC_METRICS = {"http.server.requests.count", "http.server.requests.max", "signoz_calls_total"}
+# Checked for shape only by the conformance proof: an idle cluster has no request
+# metrics, and only a gateway collector with selfTelemetry (Helm#764) reports span
+# writes. Missing samples must not fail an upgrade.
+SHAPE_ONLY_METRICS = {
+    "http.server.requests.count",
+    "http.server.requests.max",
+    "signoz_calls_total",
+    "otelcol_exporter_send_failed_spans",
+}
 
 BROWSER_VITALS_SERVICES = ("frontend", "admin")
 # SigNoz stores histogram observations under .count and the CLS gauge under cls.
@@ -156,6 +162,7 @@ ALLOWED_GROUPS = {
     "dependency",
     "encryption",
     "event_type",
+    "exporter",
     "k8s.namespace.name",
     "k8s.node.name",
     "k8s.pod.name",
@@ -1903,7 +1910,7 @@ def prove_conformance(
                     _execute_query(
                         client, query, dashboard_panel=f"{expected['name']} / {panel_id}",
                         require_samples=expected["name"] not in optional_dashboards
-                        and query["aggregations"][0].get("metricName") not in TRAFFIC_METRICS,
+                        and query["aggregations"][0].get("metricName") not in SHAPE_ONLY_METRICS,
                     )
 
     listed_alerts = _existing_alerts(client, alerts)
