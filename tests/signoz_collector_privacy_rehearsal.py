@@ -168,7 +168,8 @@ def payloads():
 def capture_config(base, directory, port, policy):
     source = base["service"]["pipelines"]
     active = ("traces", "metrics") if policy else SIGNALS
-    allowed = {"memory_limiter", "batch", "signozspanmetrics/delta"}
+    # filter/reserved-ci-logs drops only CI-labelled records, never the canaries.
+    allowed = {"memory_limiter", "batch", "signozspanmetrics/delta", "filter/reserved-ci-logs"}
     processors = {}
     pipelines = {}
     for signal in active:
