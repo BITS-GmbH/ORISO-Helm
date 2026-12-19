@@ -56,6 +56,7 @@ class RetentionClickHouseContract(unittest.TestCase):
           <listen_host>127.0.0.1</listen_host><tcp_port>{self.port}</tcp_port>
           <path>{escape(str(self.data))}/</path><users_config>users.xml</users_config>
           <prepare_system_log_tables_on_startup>1</prepare_system_log_tables_on_startup>
+          <memory_worker_use_cgroup>0</memory_worker_use_cgroup>
           <max_server_memory_usage>805306368</max_server_memory_usage>
           <!-- Charge this server's allocator, since CI may share a cgroup with other processes. -->
           <memory_worker_use_cgroup>false</memory_worker_use_cgroup>
@@ -82,10 +83,16 @@ class RetentionClickHouseContract(unittest.TestCase):
         """, encoding="utf-8")
 
     def sql(self, query: str) -> str:
-        return subprocess.check_output(
-            ["clickhouse-client", "--host", "127.0.0.1", "--query", query],
-            env=self.env, stderr=subprocess.PIPE, text=True, timeout=15,
-        ).strip()
+        try:
+            return subprocess.check_output(
+                ["clickhouse-client", "--host", "127.0.0.1", "--query", query],
+                env=self.env, stderr=subprocess.PIPE, text=True, timeout=15,
+            ).strip()
+        except subprocess.CalledProcessError as error:
+            # Keep ClickHouse's own message (for example code 241, MEMORY_LIMIT_EXCEEDED)
+            # in the failure, not only the client's exit status.
+            error.add_note(f"clickhouse-client stderr: {error.stderr.strip()[-1500:]}")
+            raise
 
     @contextmanager
     def server(self):
@@ -132,6 +139,16 @@ class RetentionClickHouseContract(unittest.TestCase):
         runner = mock.Mock(spec=GATE.Runner)
         runner.run.side_effect = self.run_kubectl
         return GATE._read_clickhouse_retention(runner, "fixture", "fixture")
+
+    def test_memory_cap_counts_only_this_server(self) -> None:
+        # ClickHouse corrects its global memory tracker from the cgroup by default.
+        # On a CI runner that cgroup holds the whole machine (runner, page cache of
+        # the freshly unpacked binary), so max_server_memory_usage then limits the
+        # runner, not this server, and any query can fail with code 241 at random.
+        with self.server():
+            self.assertEqual(
+                self.sql("SELECT value FROM system.server_settings WHERE name = 'memory_worker_use_cgroup'"), "0",
+            )
 
     def test_startup_removal_differs_from_mounted_config_reload(self) -> None:
         unknown = dict.fromkeys(REMOVABLE, "unverified")
