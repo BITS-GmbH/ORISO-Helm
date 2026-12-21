@@ -137,7 +137,7 @@ run_wave() {
 failed=0
 skipped=0
 # Backend services are updated first. The public surfaces follow after their dependencies.
-run_wave backend agencyservice consultingtypeservice userservice+tenantservice livekit-token-service element-call || failed=1
+run_wave backend agencyservice consultingtypeservice userservice+tenantservice livekit-token-service element-call addonservice || failed=1
 run_wave surfaces admin frontend health-dashboard status-page storybook-admin storybook-frontend || failed=1
 
 if (( failed )); then

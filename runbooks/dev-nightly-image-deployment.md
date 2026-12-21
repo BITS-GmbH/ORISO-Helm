@@ -58,7 +58,7 @@ Use the same reviewed checkout. Set `PREVIOUS_LAUNCHER` to the saved file from t
 
 ## Upgrade an installed reviewed launcher
 
-Use this when Dev already runs the reviewed launcher with the 12-minute service limit (sha256 `3e174ed3…`, installed with the section above). Install this upgrade **before** any per-service script gets `--wait-seconds` (Helm #183, next section). With the old 12-minute limit a 15-minute wait is killed mid-run and the service is reported as failed.
+Use this when Dev already runs the reviewed launcher with the 12-minute service limit (sha256 `2a70701b…`: the one installed with the section above, plus `addonservice` in the backend wave, added on Dev on 21 December 2026). Install this upgrade **before** any per-service script gets `--wait-seconds` (Helm #183, next section). With the old 12-minute limit a 15-minute wait is killed mid-run and the service is reported as failed.
 
 ```bash
 (
@@ -66,7 +66,7 @@ Use this when Dev already runs the reviewed launcher with the 12-minute service 
   installed=/usr/local/sbin/oriso-dev-deploy-all
   exec 9>/var/lock/oriso-dev-image-deploy.lock
   flock -n 9
-  printf '%s  %s\n' '3e174ed3398d67211705846aafdc325f0b840d4c9bce7f0deb0346cfeb98b480' "$installed" |
+  printf '%s  %s\n' '2a70701b386d63c69ad9a610c455aa27e20eb37b1e179e71c2e49d937df9dcc9' "$installed" |
     sha256sum --check --status
 
   previous=$(mktemp -d /root/oriso-dev-deploy-all.XXXXXX)
