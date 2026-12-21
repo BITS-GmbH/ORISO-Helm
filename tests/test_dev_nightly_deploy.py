@@ -14,13 +14,11 @@ SERVICES = (
     "consultingtypeservice",
     "userservice",
     "tenantservice",
-    "livekit-token-service",
     "element-call",
     "addonservice",
     "admin",
     "frontend",
     "health-dashboard",
-    "status-page",
     "storybook-admin",
     "storybook-frontend",
 )
