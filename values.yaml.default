@@ -585,7 +585,8 @@ livekit:
   # advertises every host interface and gives each call random UDP ports.
   rtc:
     # One UDP port for all ICE media (LiveKit rtc.udp_port). 0 = off. Open it
-    # for inbound UDP at the node firewall before enabling.
+    # for inbound UDP at the node firewall before enabling. Also writes LiveKit's
+    # default ICE/TCP port 7881 into the config explicitly (rtc.tcp_port).
     udpPort: 0
     # Interface names whose addresses LiveKit advertises (rtc.interfaces.includes),
     # e.g. [eth0]. Empty = all. A name missing on the node leaves no candidate there.
