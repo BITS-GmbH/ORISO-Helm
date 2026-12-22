@@ -888,3 +888,15 @@ kcadm:                  # Keycloak admin CLI starts a JVM
   requests: {cpu: 50m, memory: 256Mi}
   limits: {cpu: "1", memory: 512Mi}
 {{- end }}
+
+{{/*
+A whole number of at least 1, or a failed render that names the value.
+Usage: include "oriso.positiveInteger" (dict "name" "matrix.example" "value" .Values.matrix.example)
+*/}}
+{{- define "oriso.positiveInteger" -}}
+{{- $number := int64 .value -}}
+{{- if or (lt $number 1) (ne (float64 .value) (float64 $number)) -}}
+{{- fail (printf "%s must be a whole number of at least 1" .name) -}}
+{{- end -}}
+{{- $number -}}
+{{- end }}

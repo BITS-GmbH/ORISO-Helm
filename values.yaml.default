@@ -279,6 +279,12 @@ matrix:
     joinsPerRoom:
       perSecond: 5
       burstCount: 100
+  # Files one Matrix user may upload per minute (ORISO-Helm#99). Every live-chat
+  # guest is one Matrix user, so this is the limit per session. More uploads get
+  # 429 with Retry-After; nothing is stored about them.
+  uploadRateLimit:
+    enabled: true
+    filesPerMinute: 20
   # Per-IP limit at the ingress for logins from outside the cluster. Browsers do
   # not log in here; they get their Matrix token from UserService.
   loginRateLimit:
@@ -851,6 +857,18 @@ userService:
     matrixAdminTokenSecret:
       name: ""
       key: "access-token"
+  # Invisible, self-hosted proof of work (ALTCHA) before an anonymous live chat is
+  # created (ORISO-Helm#99). Switch it on only after the Frontend that solves the
+  # challenge is deployed: older Frontends can no longer open a live chat then.
+  # Create the Secret out of band (runbooks/live-chat-bot-check.md).
+  altcha:
+    enabled: false
+    existingSecret:
+      name: ""
+      key: "hmac-key"
+    # Upper bound of the number the browser searches; higher costs bots and slow
+    # phones more. The work is about half of it in SHA-256 hashes per entry.
+    maxNumber: 50000
   # Per client IP and ingress-controller replica, shared by the two public entry paths.
   # Other UserService routes retain their existing policy.
   publicEntryRateLimit:

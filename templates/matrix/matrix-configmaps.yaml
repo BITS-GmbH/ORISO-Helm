@@ -99,12 +99,24 @@ data:
     # --config-path file. matrix.database.engine selects sqlite3 or postgres;
     # an existing install switches only via runbooks/matrix-sqlite-to-postgres.md.
 
-    {{- if eq (include "oriso.matrixGroupPolicy.enabled" $) "true" }}
+    {{- $groupPolicyModule := eq (include "oriso.matrixGroupPolicy.enabled" $) "true" }}
+    {{- $uploadLimit := .Values.matrix.uploadRateLimit | default dict }}
+    {{- $uploadLimitModule := ne (toString (dig "enabled" true $uploadLimit)) "false" }}
+    {{- if or $groupPolicyModule $uploadLimitModule }}
     modules:
+      {{- if $groupPolicyModule }}
       - module: oriso_group_policy.GroupPolicy
         config:
           token_file: /run/oriso-group-policy/token
           policy_url: http://userservice:8080/internal/matrix/group-join-policy
+      {{- end }}
+      {{- if $uploadLimitModule }}
+      # ORISO-Helm#99: Synapse has no rc_* setting for media uploads. A live-chat
+      # guest is one Matrix user, so per user means per session.
+      - module: oriso_upload_rate_limit.UploadRateLimit
+        config:
+          files_per_minute: {{ include "oriso.positiveInteger" (dict "name" "matrix.uploadRateLimit.filesPerMinute" "value" (dig "filesPerMinute" 20 $uploadLimit)) }}
+      {{- end }}
     {{- end }}
 
     caches:
@@ -227,6 +239,8 @@ data:
       {{- end }}
   oriso_server_discovery.py: |
 {{ .Files.Get "files/matrix/oriso_server_discovery.py" | indent 4 }}
+  oriso_upload_rate_limit.py: |
+{{ .Files.Get "files/matrix/oriso_upload_rate_limit.py" | indent 4 }}
 kind: ConfigMap
 metadata:
   name: matrix-homeserver-oidc

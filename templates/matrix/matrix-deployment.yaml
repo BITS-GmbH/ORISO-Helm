@@ -176,6 +176,8 @@ spec:
             items:
               - key: oriso_server_discovery.py
                 path: oriso_server_discovery.py
+              - key: oriso_upload_rate_limit.py
+                path: oriso_upload_rate_limit.py
         - name: homeserver-database-secret
           secret:
             secretName: matrix-postgres-secret
