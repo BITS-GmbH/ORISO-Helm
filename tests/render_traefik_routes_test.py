@@ -164,18 +164,6 @@ def assert_route_contract(docs):
     assert "traefik-deny-all" in middleware_names(synapse_deny)
     assert synapse_client["priority"] > synapse_deny["priority"] > find_route(tdocs, spa)["priority"]
 
-    # All three UserService routes must use the deployment host on both controllers.
-    expected = {"userservice-" + suffix + "-ingress" for suffix in ("rewrite", "public-entry", "error-reports")}
-    found = {d["metadata"]["name"]: d for d in docs if d["kind"] == "Ingress" and d["metadata"]["name"] in expected}
-    assert found.keys() == expected
-    origin = "https://" + found["userservice-rewrite-ingress"]["spec"]["rules"][0]["host"]
-    for ingress in found.values():
-        annotations = ingress["metadata"]["annotations"]
-        assert annotations["nginx.ingress.kubernetes.io/cors-allow-origin"] == origin
-        assert annotations["nginx.ingress.kubernetes.io/cors-allow-credentials"] == "false"
-    cors = next(d for d in tdocs if d["metadata"]["name"] == "traefik-cors-service")["spec"]["headers"]
-    assert cors["accessControlAllowOriginList"] == [origin] and cors["accessControlAllowCredentials"] is False
-
     # Account inactivity gate on every gated API route, never on Keycloak or the SPA.
     gate = next(d for d in tdocs if d["metadata"]["name"] == "traefik-account-inactivity-gate")
     assert gate["spec"]["forwardAuth"]["authRequestHeaders"] == ["Authorization", "Cookie", "X-Tenant-Id", "tenantId"]
@@ -198,6 +186,20 @@ def assert_network_policies(docs, namespaces):
         assert traefik[0]["namespaceSelector"]["matchExpressions"][0]["values"] == namespaces, name
 
 
+def assert_service_origins(docs, scheme):
+    tdocs = traefik_docs(docs)
+    # All three UserService routes must use the deployment host on both controllers.
+    expected = {"userservice-" + suffix + "-ingress" for suffix in ("rewrite", "public-entry", "error-reports")}
+    found = {d["metadata"]["name"]: d for d in docs if d["kind"] == "Ingress" and d["metadata"]["name"] in expected}
+    assert found.keys() == expected
+    origin = scheme + "://" + found["userservice-rewrite-ingress"]["spec"]["rules"][0]["host"]
+    for ingress in found.values():
+        annotations = ingress["metadata"]["annotations"]
+        assert annotations["nginx.ingress.kubernetes.io/cors-allow-origin"] == origin
+        assert annotations["nginx.ingress.kubernetes.io/cors-allow-credentials"] == "false"
+    cors = next(d for d in tdocs if d["metadata"]["name"] == "traefik-cors-service")["spec"]["headers"]
+    assert cors["accessControlAllowOriginList"] == [origin] and cors["accessControlAllowCredentials"] is False
+
 def main():
     assert_off_by_default()
 
@@ -207,6 +209,8 @@ def main():
     off_np = render(*dev_features, helm_args=(*FEATURES, "--set", "signoz.orisoIngress.prepareRouteGateway=true", "--set", "networkPolicies.namespaceIngress.enabled=true"))
     assert_side_by_side(off_np, on)
     assert_route_contract(on)
+    assert_service_origins(on, "https")
+    assert_service_origins(render(helm_args=(*ON, "--set", "global.enableTls=false")), "http")
     assert_network_policies(on, ["traefik", "caritas"])
     lifecycle_off = [d for d in off if d["kind"] == "IngressRoute"]
     assert not lifecycle_off

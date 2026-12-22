@@ -113,7 +113,7 @@ metadata:
     {{- include "oriso.traefik.labels" . | nindent 4 }}
 spec:
   headers:
-    accessControlAllowOriginList: [{{ printf "https://%s" $domain | quote }}]
+    accessControlAllowOriginList: [{{ include "oriso.publicOrigin" . | quote }}]
     addVaryHeader: true
     accessControlAllowCredentials: false
     accessControlAllowMethods: [GET, POST, PUT, PATCH, DELETE, OPTIONS]
