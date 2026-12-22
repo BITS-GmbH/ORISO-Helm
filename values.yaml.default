@@ -133,6 +133,10 @@ global:
     loginSuffix: "/token"
     logoutSuffix: "/logout"
     principalAttribute: "preferred_username"
+    # Block Keycloak administration and the master realm on the public
+    # Ingress and Traefik routes. First verify a separate private route for
+    # operators, recovery and backend service accounts. No VPN is created.
+    privateAdministration: false
     # Disabled until ingress-nginx receives the real client IP. Do not enable
     # use-forwarded-headers: the IP anonymizer rewrites X-Forwarded-For.
     tokenRateLimit:
