@@ -7,6 +7,7 @@ branch rule still looks complete.
 
 from __future__ import annotations
 
+import copy
 import pathlib
 import unittest
 
@@ -20,6 +21,27 @@ REQUIRED_CHECK = "Render, unit, and guardrail tests"
 MANUAL = {"signoz_collector_privacy_rehearsal.py"}
 
 
+def missing_tests(job: dict) -> list[str]:
+    """Automated observability tests that no mandatory step of the job runs."""
+    commands = "\n".join(
+        step.get("run", "") for step in job["steps"]
+        if "if" not in step and "continue-on-error" not in step
+    )
+    missing = [
+        command for command in ("discover -s tests -p 'test_*.py'", "tests/render_*_test.py")
+        if command not in commands
+    ]
+    return missing + [
+        path.name
+        for pattern in ("*signoz*.py", "*otlp*.py")
+        for path in sorted((ROOT / "tests").glob(pattern))
+        if not path.name.startswith("test_")
+        and not (path.name.startswith("render_") and path.name.endswith("_test.py"))
+        and path.name not in MANUAL
+        and f"python tests/{path.name}" not in commands
+    ]
+
+
 class ObservabilityRequiredGateTest(unittest.TestCase):
     def setUp(self) -> None:
         self.workflow = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
@@ -30,21 +52,23 @@ class ObservabilityRequiredGateTest(unittest.TestCase):
         self.assertFalse(triggers["pull_request"], "a path or branch filter skips the check")
         self.assertIn("merge_group", triggers)
         self.assertNotIn("if", self.job)
+        self.assertNotIn("continue-on-error", self.job)
 
     def test_every_automated_observability_test_runs_in_the_required_check(self) -> None:
-        commands = "\n".join(step.get("run", "") for step in self.job["steps"])
-        self.assertIn("discover -s tests -p 'test_*.py'", commands)
-        self.assertIn("tests/render_*_test.py", commands)
-        missing = [
-            path.name
-            for pattern in ("*signoz*.py", "*otlp*.py")
-            for path in sorted((ROOT / "tests").glob(pattern))
-            if not path.name.startswith("test_")
-            and not (path.name.startswith("render_") and path.name.endswith("_test.py"))
-            and path.name not in MANUAL
-            and f"python tests/{path.name}" not in commands
-        ]
-        self.assertEqual(missing, [], "not part of the required check")
+        self.assertEqual(missing_tests(self.job), [], "not part of the required check")
+
+    def test_a_skippable_or_tolerated_step_does_not_count(self) -> None:
+        for key, value in (("if", False), ("continue-on-error", True)):
+            for index, step in enumerate(self.job["steps"]):
+                job = copy.deepcopy(self.job)
+                job["steps"][index][key] = value
+                covers = any(
+                    command in step.get("run", "")
+                    for command in ("discover -s tests", "tests/render_*_test.py", "tests/signoz_", "tests/private_otlp")
+                )
+                with self.subTest(key=key, step=step.get("name")):
+                    self.assertEqual(bool(missing_tests(job)), covers)
+
 
 
 if __name__ == "__main__":
