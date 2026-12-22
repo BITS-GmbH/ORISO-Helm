@@ -16,6 +16,9 @@ spec:
       annotations:
         # Runtime config is read at container start; roll pods when it changes.
         checksum/config: {{ include (print $.Template.BasePath "/frontend/frontend-configmap.yaml") . | sha256sum }}
+        {{- if .Values.frontend.disallowCrawlers }}
+        checksum/robots: {{ include (print $.Template.BasePath "/frontend/frontend-robots.yaml") . | sha256sum }}
+        {{- end }}
       labels:
         app: frontend
     spec:
@@ -38,6 +41,13 @@ spec:
           envFrom:
             - configMapRef:
                 name: frontend-configmap
+          {{- if .Values.frontend.disallowCrawlers }}
+          volumeMounts:
+            - name: robots
+              mountPath: /app/build/robots.txt
+              subPath: robots.txt
+              readOnly: true
+          {{- end }}
           ports:
             - containerPort: 8080
           # Readiness requires the built application shell to be served.
@@ -51,6 +61,12 @@ spec:
           securityContext:
             {{- include "oriso.containerSecurityContext" (dict "readOnly" false) | nindent 12 }}
           resources: {{- include "oriso.resources" (dict "root" $ "name" "frontend" "values" .Values.frontend.resources) | nindent 12 }}
+      {{- if .Values.frontend.disallowCrawlers }}
+      volumes:
+        - name: robots
+          configMap:
+            name: frontend-robots
+      {{- end }}
       imagePullSecrets:
         - name: registry-secret
       restartPolicy: Always

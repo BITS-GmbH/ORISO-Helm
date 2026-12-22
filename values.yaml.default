@@ -949,6 +949,8 @@ userService:
 
 # Frontend
 frontend:
+  # Mount a crawler exclusion file only on explicitly selected test deployments.
+  disallowCrawlers: false
   replicas: 1
   image: "ghcr.io/openresilienceinitiative/oriso-frontend:dev"
 
