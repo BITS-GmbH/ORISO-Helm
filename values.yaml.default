@@ -1052,6 +1052,9 @@ signoz:
     browserVitalsCheck:
       enabled: false
       apiKeySecretName: ""
+      # Every Frontend and Admin vital must be this recent, 30 to 1440 minutes.
+      # An environment without steady visitors needs a longer window.
+      windowMinutes: 30
     # Existing SigNoz notification channel; the chart does not create it.
     channelName: "oriso-alerts-slack"
     # Chart default: `pythonScript` in oriso.resourceDefaults (templates/_helpers.tpl). Keys set here deep-merge over it

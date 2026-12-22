@@ -265,7 +265,10 @@ def check_browser_schedule() -> None:
             {"key": "signoz_observability.py", "path": "signoz_observability.py"},
         ]
         env = {item["name"]: item for item in container["env"]}
-        assert set(env) == {"ORISO_ENVIRONMENT", "SIGNOZ_API_URL", "SIGNOZ_API_KEY"}
+        assert set(env) == {
+            "ORISO_ENVIRONMENT", "ORISO_BROWSER_VITALS_WINDOW_MINUTES", "SIGNOZ_API_URL", "SIGNOZ_API_KEY",
+        }
+        assert env["ORISO_BROWSER_VITALS_WINDOW_MINUTES"]["value"] == "30"
         assert env["ORISO_ENVIRONMENT"]["value"] == environment
         assert env["SIGNOZ_API_URL"]["value"] == "http://caritas-signoz:18080/signoz"
         assert env["SIGNOZ_API_KEY"]["valueFrom"]["secretKeyRef"] == {
@@ -284,6 +287,11 @@ def check_browser_schedule() -> None:
     find(both, "Job", "caritas-signoz-observability")
     find(both, "CronJob", BROWSER_CRON)
 
+    window = "signoz.orisoObservability.browserVitalsCheck.windowMinutes"
+    wide = render(enabled=False, extra_args=browser_schedule_args("pre-dev") + ("--set", f"{window}=1440"))
+    container, = find(wide, "CronJob", BROWSER_CRON)["spec"]["jobTemplate"]["spec"]["template"]["spec"]["containers"]
+    assert {"name": "ORISO_BROWSER_VITALS_WINDOW_MINUTES", "value": "1440"} in container["env"]
+
     long_name = render(
         enabled=False, release="reader-" + "a" * 44, extra_args=browser_schedule_args("pre-dev"),
     )
@@ -299,6 +307,8 @@ def check_browser_schedule() -> None:
         (("--set-string", "signoz.orisoObservability.browserVitalsCheck.enabled=false"), "enabled must be a boolean"),
         (browser_schedule_args("pre-dev", ""), "browserVitalsCheck.apiKeySecretName"),
         (browser_schedule_args("pre-dev", API_KEY_SECRET), "separate from the provisioning key"),
+        *((browser_schedule_args("pre-dev") + (flag, f"{window}={value}"), "windowMinutes must be")
+          for flag, value in (("--set", "0"), ("--set", "29"), ("--set", "1441"), ("--set", "30.5"), ("--set-string", "60"))),
     ):
         result = render_result(enabled=False, extra_args=flags)
         assert result.returncode != 0, flags

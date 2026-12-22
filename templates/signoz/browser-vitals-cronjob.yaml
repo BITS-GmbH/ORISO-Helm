@@ -20,6 +20,10 @@
 {{- if eq $secretName (get $provisionSecret "name" | default "") -}}
 {{- fail "the browser vitals check Secret must be separate from the provisioning key Secret" -}}
 {{- end -}}
+{{- $window := ternary (get $check "windowMinutes") 30 (hasKey $check "windowMinutes") -}}
+{{- if or (not (or (kindIs "float64" $window) (kindIs "int64" $window) (kindIs "int" $window))) (ne (float64 $window) (floor $window)) (lt (int $window) 30) (gt (int $window) 1440) -}}
+{{- fail "signoz.orisoObservability.browserVitalsCheck.windowMinutes must be a whole number from 30 to 1440" -}}
+{{- end -}}
 {{- $name := printf "%s-signoz-browser-vitals" .Release.Name -}}
 {{- if gt (len $name) 52 -}}
 {{- $name = printf "%s-%s" ($name | trunc 43 | trimAll "-.") ($name | sha256sum | trunc 8) -}}
@@ -64,6 +68,8 @@ spec:
               env:
                 - name: ORISO_ENVIRONMENT
                   value: {{ $environment | quote }}
+                - name: ORISO_BROWSER_VITALS_WINDOW_MINUTES
+                  value: {{ int $window | quote }}
                 - name: SIGNOZ_API_URL
                   value: {{ include "oriso.signozInternalApiUrl" . | quote }}
                 - name: SIGNOZ_API_KEY

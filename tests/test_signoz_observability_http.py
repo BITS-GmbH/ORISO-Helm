@@ -541,6 +541,22 @@ class HttpFlowTest(unittest.TestCase):
                 with self.assertRaisesRegex(RuntimeError, "incomplete browser vitals evidence"):
                     self._browser_vitals()
 
+    def test_browser_vitals_window_can_cover_a_quiet_environment(self) -> None:
+        self.state.browser_vitals_response = self._browser_vitals_response()
+        rows = self.state.browser_vitals_response["data"]["results"][0]["rows"]
+        rows[0]["data"]["latest_ms"] = self.now_ms - 20 * 3_600_000
+
+        code, printed = self._browser_vitals("--window-minutes", "1440")
+
+        self.assertEqual(code, 0)
+        self.assertEqual(json.loads(printed)["startUnixMs"], self.now_ms - 24 * 3_600_000)
+
+    def test_browser_vitals_rejects_an_unbounded_window(self) -> None:
+        for minutes in ("0", "29", "1441"):
+            with self.subTest(minutes=minutes), self.assertRaisesRegex(RuntimeError, "between 30 and 1440"):
+                self._browser_vitals("--window-minutes", minutes)
+        self.assertEqual(self.state.browser_vitals_queries, [])
+
     def test_browser_vitals_does_not_forward_the_api_key_on_redirect(self) -> None:
         self.state.redirect_browser_vitals = True
 
@@ -713,6 +729,48 @@ class HttpFlowTest(unittest.TestCase):
         )
         self.assertNotIn("_orisoSlug", payload)
 
+    def test_route_only_sends_each_quiet_rule_with_the_collector_signal(self) -> None:
+        for slug in sorted(MODULE.REQUIRED_ALERT_SLUGS):
+            with self.subTest(slug=slug):
+                self.state.test_rules.clear()
+                code, printed = self._main("--mode", "test-rule", "--rule", slug, "--route-only")
+                self.assertEqual(code, 0)
+                self.assertIn("route only", printed)
+                self.assertEqual(self._counts(), (0, 0, 0, 1))
+                payload = self.state.test_rules[0]
+                self.assertTrue(payload["alert"].endswith(" [route test]"))
+                self.assertIn("no incident", payload["annotations"]["description"])
+                query, = payload["condition"]["compositeQuery"]["queries"]
+                self.assertEqual(
+                    query["spec"]["aggregations"][0]["metricName"],
+                    "otelcol_receiver_accepted_metric_points",
+                )
+                for threshold in payload["condition"]["thresholds"]["spec"]:
+                    self.assertEqual(threshold["channels"], ["oriso-alerts-slack"])
+
+    def test_route_only_covers_the_optional_rules(self) -> None:
+        scope = ("--environment", "dev", "--cluster-name", "oriso-dev", "--mode", "test-rule", "--route-only")
+        for slug, flag in (
+            (MODULE.DEPLOYMENT_IDENTITY_SLUG, "--deployment-identity"),
+            *((slug, "--platform-alerts") for slug in sorted(MODULE.PLATFORM_SIGNALS)),
+        ):
+            with self.subTest(slug=slug):
+                self.state.test_rules.clear()
+                self.assertEqual(self._main(*scope, "--rule", slug, flag)[0], 0)
+                payload, = self.state.test_rules
+                self.assertEqual(payload["ruleType"], "threshold_rule")
+                self.assertEqual(payload["condition"]["compositeQuery"]["queryType"], "builder")
+
+    def test_route_only_is_limited_to_the_slack_test(self) -> None:
+        for argv, message in (
+            (("--mode", "check", "--route-only"), "applies to --mode test-rule only"),
+            (("--mode", "test-rule", "--rule", "unencrypted-room", "--route-only", "--agent-forwarding"),
+             "cannot be combined with --agent-forwarding"),
+        ):
+            with self.subTest(argv=argv), self.assertRaisesRegex(RuntimeError, message):
+                self._main(*argv)
+        self.assertEqual(self.state.test_rules, [])
+
     def test_structural_proof_reads_back_without_querying_telemetry(self) -> None:
         """The default hook run must not depend on telemetry already flowing."""
         dashboards, alerts = MODULE.load_assets(ROOT / "files" / "signoz")
@@ -766,6 +824,50 @@ class HttpFlowTest(unittest.TestCase):
         self.state.query_results["k8s.node.cpu.usage"] = [{"queryName": "A", "aggregations": []}]
         with self.assertRaisesRegex(RuntimeError, "node-cpu: no fresh numeric samples"):
             self._main("--mode", "provision", "--conformance")
+
+    def test_full_check_reports_quiet_failure_panels_without_failing(self) -> None:
+        """Compensation and retry counters exist only after a failure (#517)."""
+        self._main("--mode", "provision")
+        quiet = (
+            "userservice.provisioning.compensation.attempts",
+            "userservice.provisioning.compensation.steps",
+            "userservice.outbound.retries",
+        )
+        for metric in quiet:
+            self.state.query_results[metric] = [{"queryName": "A", "aggregations": []}]
+
+        code, printed = self._main("--mode", "check")
+
+        self.assertEqual(code, 0)
+        self.assertIn(
+            "NO SAMPLES (allowed): oriso-service-reliability-pre-dev / compensation, "
+            "oriso-service-reliability-pre-dev / compensation-steps, "
+            "oriso-service-reliability-pre-dev / retries",
+            printed,
+        )
+        self.state.query_results[quiet[0]] = [{"queryName": "B", "aggregations": []}]
+        with self.assertRaisesRegex(RuntimeError, "/ compensation: unexpected"):
+            self._main("--mode", "check")
+
+    def test_full_check_requires_dimensions_when_a_failure_panel_has_samples(self) -> None:
+        self._main("--mode", "provision")
+        self.state.query_results["userservice.outbound.retries"] = [{
+            "queryName": "A", "aggregations": [{"index": 0, "series": [{
+                "labels": [{"key": {"name": "dependency"}, "value": "matrix"}],
+                "values": [{"timestamp": time.time_ns() // 1_000_000 - 60_000, "value": 1}],
+            }]}],
+        }]
+        with self.assertRaisesRegex(RuntimeError, "/ retries: missing series dimensions operation"):
+            self._main("--mode", "check")
+
+    def test_full_check_lists_every_panel_that_still_needs_traffic(self) -> None:
+        self._main("--mode", "provision")
+        for metric in ("oriso.live_chat.queue.visibility", "oriso.live_chat.routing.decisions"):
+            self.state.query_results[metric] = [{"queryName": "A", "aggregations": []}]
+        with self.assertRaisesRegex(
+            RuntimeError, "/ queue: no fresh numeric samples; .*/ routing: no fresh numeric samples"
+        ):
+            self._main("--mode", "check")
 
     def test_e2e_dashboards_are_provisioned_and_read_back_when_enabled(self) -> None:
         dashboards, alerts = MODULE.load_assets(
