@@ -858,9 +858,10 @@ userService:
     matrixAdminTokenSecret:
       name: ""
       key: "access-token"
-  # Invisible, self-hosted proof of work (ALTCHA) before an anonymous live chat is
-  # created (ORISO-Helm#99). Switch it on only after the Frontend that solves the
-  # challenge is deployed: older Frontends can no longer open a live chat then.
+  # Invisible, self-hosted proof of work (ALTCHA) before an anonymous live chat or
+  # an account is created (ORISO-Helm#99). Switch it on only after the Frontend that
+  # solves the challenge for both is deployed: older ones can no longer register
+  # people or open a live chat then.
   # Create the Secret out of band (runbooks/live-chat-bot-check.md).
   altcha:
     enabled: false
