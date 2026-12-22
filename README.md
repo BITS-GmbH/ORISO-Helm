@@ -358,7 +358,9 @@ To enable it, set in `values.yaml`:
   default (a tag of the form `sha256:<digest>` pins by digest);
   `addonService.imagePullSecrets` for a private registry
 - `addonService.discovery.namespace`: where add-ons run (default `addons`). The
-  chart grants the AddonService `get`/`list` on Services there only. The
+  chart grants the AddonService `get`/`list` on Services there only, and
+  cluster-wide `create` on `tokenreviews`, to check an add-on's service
+  account token. The
   namespace must exist before the install, or set
   `addonService.discovery.createNamespace: true`
 - `addonService.discovery.staticAddons`: add-on base URLs used in addition to
@@ -409,3 +411,21 @@ and installs into the add-on namespace. An add-on:
 
 Add-on backends reach the AddonService at
 `http://addonservice.<release namespace>.svc:8090`.
+
+An add-on that also works without a user, for example to send reminders, gets a
+token of its own from the AddonService. It needs a service account named like the
+add-on and a projected token for the audience `oriso-addonservice`:
+
+```yaml
+spec:
+  serviceAccountName: my-addon
+  automountServiceAccountToken: false
+  volumes:
+    - name: addonservice-token
+      projected:
+        sources:
+          - serviceAccountToken:
+              path: token
+              audience: oriso-addonservice
+              expirationSeconds: 3600
+```

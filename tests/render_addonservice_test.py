@@ -44,6 +44,8 @@ RESOURCES = [
     ("ServiceAccount", "addonservice"),
     ("Role", "addonservice-discovery-addon-test"),
     ("RoleBinding", "addonservice-discovery-addon-test"),
+    ("ClusterRole", "addonservice-tokenreview-addon-test"),
+    ("ClusterRoleBinding", "addonservice-tokenreview-addon-test"),
     ("Ingress", "addonservice-rewrite-ingress"),
 ]
 RENDER_ONLY_KEY = """-----BEGIN PRIVATE KEY-----
@@ -181,6 +183,15 @@ def assert_enabled(chart: str, scratch: str) -> None:
     role = get(documents, "Role", "addonservice-discovery-addon-test")
     assert role["metadata"]["namespace"] == "addons"
     assert role["rules"] == [{"apiGroups": [""], "resources": ["services"], "verbs": ["get", "list"]}]
+    cluster_roles = [document for document in documents if document["kind"] == "ClusterRole"]
+    assert [cluster_role["rules"] for cluster_role in cluster_roles] == [
+        [{"apiGroups": ["authentication.k8s.io"], "resources": ["tokenreviews"], "verbs": ["create"]}]
+    ], "cluster-wide the AddonService may only create TokenReviews"
+    cluster_binding = get(documents, "ClusterRoleBinding", "addonservice-tokenreview-addon-test")
+    assert cluster_binding["roleRef"]["name"] == "addonservice-tokenreview-addon-test"
+    assert cluster_binding["subjects"] == [
+        {"kind": "ServiceAccount", "name": "addonservice", "namespace": "addon-test"}
+    ]
     binding = get(documents, "RoleBinding", "addonservice-discovery-addon-test")
     assert binding["subjects"] == [
         {"kind": "ServiceAccount", "name": "addonservice", "namespace": "addon-test"}
@@ -203,7 +214,7 @@ def assert_static_discovery_only(chart: str, scratch: str) -> None:
     config = get(documents, "ConfigMap", "addonservice-configmap-env")["data"]
     assert config["ADDONS_DISCOVERY_KUBERNETES"] == "false"
     assert config["ADDONS_DISCOVERY_STATICADDONS"] == "http://a:8080,http://b:8080"
-    assert not [document for document in documents if document["kind"] in ("Role", "RoleBinding")], (
+    assert not [document for document in documents if document["kind"] in ("Role", "RoleBinding", "ClusterRole", "ClusterRoleBinding")], (
         "no RBAC is needed without Kubernetes discovery"
     )
 

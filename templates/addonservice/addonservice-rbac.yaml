@@ -37,5 +37,30 @@ subjects:
   - kind: ServiceAccount
     name: addonservice
     namespace: {{ .Release.Namespace }}
+---
+# An add-on asks for a token of its own with its service account token; the AddonService has
+# Kubernetes check that token. TokenReview is not namespaced, hence a ClusterRole; it allows
+# nothing else.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: addonservice-tokenreview-{{ .Release.Namespace }}
+rules:
+  - apiGroups: ["authentication.k8s.io"]
+    resources: ["tokenreviews"]
+    verbs: ["create"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: addonservice-tokenreview-{{ .Release.Namespace }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: addonservice-tokenreview-{{ .Release.Namespace }}
+subjects:
+  - kind: ServiceAccount
+    name: addonservice
+    namespace: {{ .Release.Namespace }}
 {{- end }}
 {{- end }}
