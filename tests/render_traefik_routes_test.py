@@ -164,9 +164,17 @@ def assert_route_contract(docs):
     assert "traefik-deny-all" in middleware_names(synapse_deny)
     assert synapse_client["priority"] > synapse_deny["priority"] > find_route(tdocs, spa)["priority"]
 
-    # CORS: a literal "*" like nginx; allowCredentials would make Traefik echo any Origin.
+    # All three UserService routes must use the deployment host on both controllers.
+    expected = {"userservice-" + suffix + "-ingress" for suffix in ("rewrite", "public-entry", "error-reports")}
+    found = {d["metadata"]["name"]: d for d in docs if d["kind"] == "Ingress" and d["metadata"]["name"] in expected}
+    assert found.keys() == expected
+    origin = "https://" + found["userservice-rewrite-ingress"]["spec"]["rules"][0]["host"]
+    for ingress in found.values():
+        annotations = ingress["metadata"]["annotations"]
+        assert annotations["nginx.ingress.kubernetes.io/cors-allow-origin"] == origin
+        assert annotations["nginx.ingress.kubernetes.io/cors-allow-credentials"] == "false"
     cors = next(d for d in tdocs if d["metadata"]["name"] == "traefik-cors-service")["spec"]["headers"]
-    assert cors["accessControlAllowOriginList"] == ["*"] and cors["accessControlAllowCredentials"] is False
+    assert cors["accessControlAllowOriginList"] == [origin] and cors["accessControlAllowCredentials"] is False
 
     # Account inactivity gate on every gated API route, never on Keycloak or the SPA.
     gate = next(d for d in tdocs if d["metadata"]["name"] == "traefik-account-inactivity-gate")

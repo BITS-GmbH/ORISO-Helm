@@ -41,7 +41,7 @@ DNS or the load balancer. Nothing in this change switches traffic.
 | `rewrite-target` | `replacePathRegex`; regexes end in `.*$` where nginx dropped the rest of the URI (`/service/tenant/<id>`) |
 | `permanent-redirect` (Element Call host, legacy room links, Storybook) | `redirectRegex` to the fixed URL |
 | Permissions-Policy snippet / custom headers | `headers.permissionsPolicy` on the same routes |
-| `enable-cors` (UserService, `/livekit/jwt`) | `headers.accessControl*`; preflights are answered at the edge (200 instead of 204). UserService sends a literal `*` without `allowCredentials`, because with it Traefik echoes any `Origin` and would allow credentialed cross-site reads that nginx's `*` never allows |
+| `enable-cors` (UserService, `/livekit/jwt`) | `headers.accessControl*`; preflights are answered at the edge (200 instead of 204). UserService allows only the configured platform HTTPS origin, without cross-origin credentials |
 | `limit-rps`/`limit-rpm` × burst multiplier, `limit-whitelist`, 429 | `rateLimit` (average, period, burst = rate × multiplier); exempt CIDRs as a higher-priority `ClientIP` route; Traefik answers 429 |
 | `proxy-body-size` (default 1m, Matrix 10m, add-ons 16m, scanner, RUM 32k, E2E 256k) | `buffering.maxRequestBodyBytes` → 413, only on non-GET/HEAD routes so downloads, long polls and WebSockets stream unbuffered |
 | `auth-url` (account inactivity gate) + `auth-proxy-set-headers` | `forwardAuth` (GET) forwarding only `Authorization`, `Cookie`, `X-Tenant-Id`, `tenantId` |
