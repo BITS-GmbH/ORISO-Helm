@@ -170,6 +170,14 @@ jobs:
           bash tests/check-no-bare-ip-servername.sh
           bash tests/guardrail_selftest.sh
 
+      - name: Run the private OTLP boundary with the pinned images (Docker)
+        # Collector and proxy as rendered: only the private port accepts data,
+        # and errors never echo a request. A normal run takes under a minute.
+        timeout-minutes: 8
+        run: |
+          python -m pip install --disable-pip-version-check opentelemetry-proto==1.40.0
+          python tests/private_otlp_runtime.py
+
       - name: Run real media-scanner EICAR proof (Docker)
         # ORISO-Helm#672: the Dev scanner pod rebuilt from the rendered chart
         # (pinned matrix-content-scanner + ClamAV). EICAR is blocked, clean
