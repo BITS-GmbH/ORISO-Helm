@@ -427,6 +427,13 @@ python3 files/signoz/signoz_observability.py --mode check \
 # One synthetic notification for one catalog rule, no stored rule.
 python3 files/signoz/signoz_observability.py --mode test-rule --rule unencrypted-room \
   --api-url "$signoz_target" --environment dev --cluster-name oriso-dev
+
+# Slack route of every core rule, including those that are quiet while Dev is healthy.
+for rule in provisioning-compensation-failure availability-store-failure \
+  notification-failure unencrypted-room clickhouse-capacity collector-staleness; do
+  python3 files/signoz/signoz_observability.py --mode test-rule --rule "$rule" --route-only \
+    --api-url "$signoz_target" --environment dev --cluster-name oriso-dev
+done
 ```
 
 `--mode check` performs no writes. It fails on missing, obsolete, or disabled
@@ -434,6 +441,13 @@ assets, panels removed from the grid, changed queries or group-by fields,
 unbounded grouping, protected fields, unresolved placeholders, a missing
 channel, and (without `--skip-telemetry`) failed queries, stale
 collector telemetry, or cross-environment telemetry.
+
+The full check names every panel without fresh samples in one run, so one round
+of test traffic can cover them all. Provisioning compensation and dependency
+retry counters exist only after a failure. The check lists those panels as
+`NO SAMPLES (allowed)` and still validates any samples they have. That line also
+appears if UserService stops exporting these counters; it is not proof that they
+work.
 
 Rule slugs for `--mode test-rule`: `provisioning-compensation-failure`,
 `availability-store-failure`, `notification-failure`, `unencrypted-room`,
@@ -450,6 +464,13 @@ overwrite the stored rule's config. The output prints `alertCount`; `0` means
 the query returned no series and nothing was sent, so pick a rule whose metric
 already has data (`collector-staleness` and `clickhouse-capacity` use collector
 metrics).
+
+Most failure rules have no series while the environment is healthy. Add
+`--route-only` to test their route: the rule keeps its name, labels, thresholds
+and channels, and SigNoz evaluates the collector's accepted metric rate in place
+of the rule query. The Slack message ends in ` [route test]` and says that there
+is no incident. This proves the route, not the rule query. It cannot be combined
+with `--agent-forwarding`, because the webhook would open an agent incident.
 
 The scheduled `collector-staleness` rule checks a five-minute rolling window
 with a one-minute absence interval. Verify a missing series through a No Data
@@ -699,7 +720,8 @@ python3 files/signoz/signoz_observability.py --mode check-browser-vitals \
 
 The report lists stored sample counts and the latest timestamp for LCP, CLS,
 INP, TTFB and FCP separately for `frontend` and `admin`. The window starts at
-the later of the supplied timestamp and 30 minutes ago. A CLS value of zero
+the later of the supplied timestamp and 30 minutes ago (`--window-minutes`, 30 to
+1440). A CLS value of zero
 is valid. The other four metrics need a positive histogram observation count.
 Missing evidence produces exit code 1 and names the affected app and metric.
 
@@ -721,10 +743,13 @@ signoz:
     browserVitalsCheck:
       enabled: true
       apiKeySecretName: signoz-browser-vitals-reader
+      windowMinutes: 30 # up to 1440 for an environment without steady visitors
 ```
 
-The CronJob uses the internal SigNoz API and checks the most recent 30 minutes
-every five minutes. It keeps the last three successful Jobs and the last six
+The CronJob uses the internal SigNoz API and checks the most recent
+`windowMinutes` every five minutes. With 30 minutes the Job fails whenever nobody
+uses both apps for half an hour. A longer window avoids that and reports a real
+outage correspondingly later. It keeps the last three successful Jobs and the last six
 failed Jobs. Each run logs the aggregate evidence or the query failure.
 Managed dashboard and alert provisioning has its own enable flag.
 

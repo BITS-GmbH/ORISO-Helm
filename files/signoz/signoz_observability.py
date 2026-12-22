@@ -121,6 +121,14 @@ SHAPE_ONLY_METRICS = {
     "otelcol_exporter_send_failed_spans",
 }
 
+# Counters that exist only after a dependency or provisioning failure. The proof
+# names these panels when they are quiet; samples they do have are checked in full.
+FAILURE_ONLY_METRICS = {
+    "userservice.provisioning.compensation.attempts",
+    "userservice.provisioning.compensation.steps",
+    "userservice.outbound.retries",
+}
+
 BROWSER_VITALS_SERVICES = ("frontend", "admin")
 # SigNoz stores histogram observations under .count and the CLS gauge under cls.
 BROWSER_VITALS_METRICS = {
@@ -130,7 +138,7 @@ BROWSER_VITALS_METRICS = {
     "ttfb": "ttfb.count",
     "fcp": "fcp.count",
 }
-BROWSER_VITALS_LOOKBACK_MS = 30 * 60_000
+BROWSER_VITALS_WINDOW_MINUTES = (30, 1440)
 
 REQUIRED_DASHBOARD_SLUGS = {
     "oriso-live-chat",
@@ -1022,6 +1030,10 @@ def _validate_optional_series(series: dict[str, Any]) -> None:
             raise ValueError
 
 
+class NoFreshSamples(RuntimeError):
+    """The panel query is valid and returned no current numeric point."""
+
+
 def _validate_dashboard_result(
     response: dict[str, Any], query: dict[str, Any], panel: str, start_ms: int, end_ms: int,
     *, require_samples: bool,
@@ -1037,7 +1049,7 @@ def _validate_dashboard_result(
             raise ValueError
         buckets = _response_list(result["aggregations"])
         if require_samples and not buckets:
-            raise RuntimeError(f"{panel}: no fresh numeric samples")
+            raise NoFreshSamples(f"{panel}: no fresh numeric samples")
 
         indexes = [bucket["index"] for bucket in buckets]
         aggregation_count = len(query["aggregations"])
@@ -1070,7 +1082,7 @@ def _validate_dashboard_result(
                 if missing:
                     raise RuntimeError(f"{panel}: missing series dimensions {', '.join(missing)}")
             if not found:
-                raise RuntimeError(f"{panel}: no fresh numeric samples")
+                raise NoFreshSamples(f"{panel}: no fresh numeric samples")
     except (AttributeError, KeyError, TypeError, ValueError) as error:
         raise RuntimeError(f"{panel}: unexpected SigNoz time-series result") from error
 
@@ -1322,11 +1334,17 @@ def require_heartbeat_channel(client: SignozClient, channel_name: str) -> None:
         raise RuntimeError("heartbeat requires a dedicated HTTPS webhook with Basic Auth and resolved delivery off") from None
 
 
-def build_test_rule(alerts: list[dict[str, Any]], slug: str) -> dict[str, Any]:
+def build_test_rule(
+    alerts: list[dict[str, Any]], slug: str, *, route_only: bool = False
+) -> dict[str, Any]:
     """Payload for POST /api/v1/testRule for one catalog alert.
 
     SigNoz stores the notification config under the posted alert name, so the
     test uses its own name and never touches the persisted managed rule.
+
+    A healthy environment has no series for most failure rules, so SigNoz would
+    send nothing. With ``route_only`` the rule keeps its name, labels, thresholds
+    and channels and borrows the always-present collector query.
     """
     match = next((item for item in alerts if item.get("_orisoSlug") == slug), None)
     if match is None:
@@ -1336,6 +1354,16 @@ def build_test_rule(alerts: list[dict[str, Any]], slug: str) -> dict[str, Any]:
         raise RuntimeError(f"catalog alert {slug!r} is disabled")
     payload = copy.deepcopy(match)
     payload.pop("_orisoSlug", None)
+    if route_only:
+        signal = next(item for item in alerts if item.get("_orisoSlug") == "collector-staleness")
+        payload["alert"] = f"{payload['alert']} [route test]"
+        payload["ruleType"] = signal["ruleType"]
+        payload["evaluation"] = copy.deepcopy(signal["evaluation"])
+        payload["condition"]["compositeQuery"] = copy.deepcopy(signal["condition"]["compositeQuery"])
+        text = "Route test, no incident. The value is the collector's accepted metric rate."
+        payload["description"] = text
+        payload["annotations"] = {**payload["annotations"], "description": text}
+        return payload
     payload["alert"] = f"{payload['alert']} [test]"
     return payload
 
@@ -1538,12 +1566,15 @@ SETTINGS max_execution_time = 8, max_rows_to_read = 2000000, max_bytes_to_read =
 
 
 def _check_browser_vitals(
-    client: SignozClient, environment: str, since_unix_ms: int | None
+    client: SignozClient, environment: str, since_unix_ms: int | None, window_minutes: int,
 ) -> int:
+    shortest, longest = BROWSER_VITALS_WINDOW_MINUTES
+    if not shortest <= window_minutes <= longest:
+        raise RuntimeError(f"--window-minutes must be between {shortest} and {longest}")
     end_ms = int(time.time() * 1000)
     if since_unix_ms is not None and not 0 <= since_unix_ms < end_ms:
         raise RuntimeError("--since-unix-ms must be a nonnegative timestamp before now")
-    start_ms = max(end_ms - BROWSER_VITALS_LOOKBACK_MS, since_unix_ms or 0)
+    start_ms = max(end_ms - window_minutes * 60_000, since_unix_ms or 0)
     query_name = "BrowserVitals"
     payload = {
         "start": start_ms,
@@ -1894,6 +1925,8 @@ def prove_conformance(
         for item in _list(client, "/api/v2/dashboards", "dashboards")
     }
     optional_dashboards = _e2e_dashboard_names(environment)
+    missing_samples: list[str] = []
+    quiet_panels: list[str] = []
     for expected in dashboards:
         listed = listed_dashboards.get(expected["name"])
         if not listed:
@@ -1906,12 +1939,24 @@ def prove_conformance(
         validate_live_dashboard(current, expected, environment=environment)
         if telemetry:
             for panel_id, queries in dashboard_panel_queries(current).items():
+                panel = f"{expected['name']} / {panel_id}"
                 for query in queries:
-                    _execute_query(
-                        client, query, dashboard_panel=f"{expected['name']} / {panel_id}",
-                        require_samples=expected["name"] not in optional_dashboards
-                        and query["aggregations"][0].get("metricName") not in SHAPE_ONLY_METRICS,
-                    )
+                    metric = query["aggregations"][0].get("metricName")
+                    try:
+                        _execute_query(
+                            client, query, dashboard_panel=panel,
+                            require_samples=expected["name"] not in optional_dashboards
+                            and metric not in SHAPE_ONLY_METRICS,
+                        )
+                    except NoFreshSamples as error:
+                        if metric in FAILURE_ONLY_METRICS:
+                            quiet_panels.append(panel)
+                        else:
+                            missing_samples.append(str(error))
+    if quiet_panels:
+        print(f"NO SAMPLES (allowed): {', '.join(quiet_panels)}")
+    if missing_samples:
+        raise RuntimeError("; ".join(missing_samples))
 
     listed_alerts = _existing_alerts(client, alerts)
     freshness_query: dict[str, Any] | None = None
@@ -1995,6 +2040,10 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         "--rule", default="", help="Catalog alert slug for --mode test-rule"
     )
     parser.add_argument(
+        "--route-only", action="store_true",
+        help="With --mode test-rule, use the collector signal so a quiet rule's Slack route can be tested",
+    )
+    parser.add_argument(
         "--api-url",
         default=os.environ.get("SIGNOZ_API_URL") or os.environ.get("SIGNOZ_URL", ""),
         help="SigNoz base URL (env SIGNOZ_API_URL or SIGNOZ_URL)",
@@ -2009,6 +2058,11 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument(
         "--since-unix-ms", type=int,
         help="Limit the browser vitals check to samples at or after this Unix timestamp in milliseconds",
+    )
+    parser.add_argument(
+        "--window-minutes", type=int,
+        default=os.environ.get("ORISO_BROWSER_VITALS_WINDOW_MINUTES") or BROWSER_VITALS_WINDOW_MINUTES[0],
+        help="How recent every browser vital must be, 30 to 1440 minutes",
     )
     parser.add_argument(
         "--cluster-name", default=os.environ.get("ORISO_CLUSTER_NAME", "")
@@ -2084,11 +2138,16 @@ def main(argv: list[str] | None = None) -> int:
         raise RuntimeError("--skip-telemetry applies to --mode check only")
     if (args.mode == "test-rule") != bool(args.rule):
         raise RuntimeError("--rule is required with, and only with, --mode test-rule")
+    if args.route_only and args.mode != "test-rule":
+        raise RuntimeError("--route-only applies to --mode test-rule only")
+    if args.route_only and args.agent_forwarding:
+        # The agent webhook would open an incident from the borrowed value.
+        raise RuntimeError("--route-only cannot be combined with --agent-forwarding")
     if args.since_unix_ms is not None and not browser_check:
         raise RuntimeError("--since-unix-ms applies to --mode check-browser-vitals only")
     if browser_check:
         client = SignozClient(args.api_url, args.api_key, reject_redirects=True)
-        return _check_browser_vitals(client, args.environment, args.since_unix_ms)
+        return _check_browser_vitals(client, args.environment, args.since_unix_ms, args.window_minutes)
 
     if args.deployment_identity and args.environment not in ("dev", "pre-dev"):
         raise RuntimeError("deployment identity alerts require Dev or Pre-Dev")
@@ -2119,7 +2178,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.mode == "test-rule":
         forwards = args.agent_forwarding and args.rule in REQUIRED_ALERT_SLUGS
         require_channel(client, args.channel_name, agent_forwarding=forwards)
-        payload = build_test_rule(alerts, args.rule)
+        payload = build_test_rule(alerts, args.rule, route_only=args.route_only)
         result = _unwrap(client.request("POST", "/api/v1/testRule", payload))
         count = result.get("alertCount") if isinstance(result, dict) else None
         if not count:
@@ -2131,6 +2190,12 @@ def main(argv: list[str] | None = None) -> int:
             return 2
         if forwards:
             print(f"PASS: {args.rule!r} evaluated (alertCount={count}). Verify both receiver receipts.")
+            return 0
+        if args.route_only:
+            print(
+                f"PASS: route only, {args.rule!r} notification in {args.environment} sent to "
+                f"{args.channel_name!r} (alertCount={count}). The rule query was not tested."
+            )
             return 0
         print(
             f"PASS: test notification for {args.rule!r} in {args.environment} "
