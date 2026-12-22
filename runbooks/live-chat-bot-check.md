@@ -19,10 +19,14 @@ It is off by default (`userService.altcha.enabled: false`). To switch it on:
    ORISO-UserService#2006. While the check is on, an older Frontend cannot
    register anyone (before #3097) or open a live chat (before #3087). Scripts
    that register accounts directly need a solution as well.
-2. Create one Secret per environment through the environment's secret manager,
+2. Wait at least a day after the Frontend deploy before switching the check on.
+   Pages that were already open keep the old build until they are reloaded; with
+   the check on, registering there only shows the general error. If someone
+   reports that, ask them to reload the page and try again.
+3. Create one Secret per environment through the environment's secret manager,
    with at least 32 random characters (for example `openssl rand -base64 32`).
    Never put the value into a values file.
-3. Set the values and roll out:
+4. Set the values and roll out:
 
    ```yaml
    userService:
@@ -33,7 +37,7 @@ It is off by default (`userService.altcha.enabled: false`). To switch it on:
          key: hmac-key
    ```
 
-4. Check: `GET /service/users/altcha/challenge` answers `200` with a challenge
+5. Check: `GET /service/users/altcha/challenge` answers `200` with a challenge
    (`204` means the check is off), a live-chat link opens as before, and a
    test registration goes through.
 
