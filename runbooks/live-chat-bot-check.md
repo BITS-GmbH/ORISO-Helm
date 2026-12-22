@@ -1,0 +1,58 @@
+# Live-chat bot check and upload limit
+
+Two protections for the anonymous live chat (ORISO-Helm#99). Both run entirely on
+our own servers: no paid service, no third-party request, no cookie, and nothing
+is stored about the visitor.
+
+## Bot check (ALTCHA proof of work)
+
+The browser of a live-chat visitor solves a small arithmetic task in the
+background before UserService creates their account, conversation and Matrix room.
+People see no puzzle. UserService issues and checks the challenge itself, so no
+extra deployment is needed.
+
+It is off by default (`userService.altcha.enabled: false`). To switch it on:
+
+1. Deploy the UserService and Frontend versions that know the check. An older
+   Frontend sends no solution, so its visitors cannot open a live chat while the
+   check is on.
+2. Create one Secret per environment through the environment's secret manager,
+   with at least 32 random characters (for example `openssl rand -base64 32`).
+   Never put the value into a values file.
+3. Set the values and roll out:
+
+   ```yaml
+   userService:
+     altcha:
+       enabled: true
+       existingSecret:
+         name: live-chat-altcha
+         key: hmac-key
+   ```
+
+4. Check: `GET /service/users/altcha/challenge` answers `200` with a challenge
+   (`204` means the check is off), and a live-chat link opens as before.
+
+UserService refuses to start when the check is on and the key is missing or
+shorter than 32 characters. To change the key, update the Secret and restart
+UserService; challenges handed out before that (valid for five minutes) are then
+refused once and the browser fetches a new one.
+
+`maxNumber` sets the work. Raise it when bots still get through; slow phones wait
+longer then. If Redis is down, solutions are still checked, but one solution can
+be used more than once until it expires.
+
+To switch the check off again, set `enabled: false`. The Frontend needs no change.
+
+## Upload limit
+
+Synapse counts the files each Matrix user uploads and answers `429` with
+`Retry-After` once there are more than `matrix.uploadRateLimit.filesPerMinute`
+(default 20) within a minute. Every live-chat guest is their own Matrix user, so
+the limit applies per conversation; counsellors have the same limit per account.
+
+The counters live in the memory of the Synapse process and start at zero after a
+restart. With several Synapse media workers each would count on its own.
+
+Changing the values restarts Synapse (`Recreate`), so plan it like any other
+Synapse change.

@@ -429,6 +429,27 @@ spec:
                   name: {{ . | quote }}
                   key: {{ $reminderSecret.key | default "hmac-key" | quote }}
             {{- end }}
+            {{- $altcha := .Values.userService.altcha | default dict }}
+            {{- $altchaSetting := toString (dig "enabled" false $altcha) }}
+            {{- if not (has $altchaSetting (list "true" "false")) }}
+            {{- fail "userService.altcha.enabled must be true or false" }}
+            {{- end }}
+            - name: ALTCHA_ENABLED
+              value: {{ $altchaSetting | quote }}
+            {{- if eq $altchaSetting "true" }}
+            {{- $altchaSecret := $altcha.existingSecret | default dict }}
+            {{- $altchaSecretName := required "userService.altcha.existingSecret.name must name the Secret with the ALTCHA key (runbooks/live-chat-bot-check.md)" $altchaSecret.name }}
+            {{- if has $altchaSecretName (list "userservice-secret" "keycloak-backend-client-secrets" "keycloak-secret-env") }}
+            {{- fail (printf "userService.altcha.existingSecret.name %q is chart-owned; create a dedicated Secret outside Helm (runbooks/live-chat-bot-check.md)" $altchaSecretName) }}
+            {{- end }}
+            - name: ALTCHA_HMAC_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $altchaSecretName | quote }}
+                  key: {{ $altchaSecret.key | default "hmac-key" | quote }}
+            - name: ALTCHA_MAX_NUMBER
+              value: {{ include "oriso.positiveInteger" (dict "name" "userService.altcha.maxNumber" "value" (dig "maxNumber" 50000 $altcha)) | quote }}
+            {{- end }}
             - name: MATRIXRTC_CALL_POLICY_HMAC_SECRET
               valueFrom:
                 secretKeyRef:

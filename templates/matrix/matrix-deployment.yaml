@@ -74,7 +74,7 @@ spec:
           - /data
         env:
           - name: PYTHONPATH
-            value: "/opt/oriso-server-discovery{{ if eq (include "oriso.matrixGroupPolicy.enabled" .) "true" }}:/opt/oriso-modules{{ end }}"
+            value: "/opt/oriso-server-discovery{{ if eq (include "oriso.matrixGroupPolicy.enabled" .) "true" }}:/opt/oriso-modules{{ end }}{{ if eq (include "oriso.matrixUploadRateLimit.enabled" .) "true" }}:/opt/oriso-upload-rate-limit{{ end }}"
           - name: SYNAPSE_SERVER_NAME
             valueFrom:
               configMapKeyRef:
@@ -131,6 +131,11 @@ spec:
           - mountPath: /opt/oriso-server-discovery
             name: server-discovery-module
             readOnly: true
+          {{- if eq (include "oriso.matrixUploadRateLimit.enabled" .) "true" }}
+          - mountPath: /opt/oriso-upload-rate-limit
+            name: upload-rate-limit-module
+            readOnly: true
+          {{- end }}
           {{- if eq (include "oriso.matrixGroupPolicy.enabled" .) "true" }}
           - name: group-policy-module
             mountPath: /opt/oriso-modules
@@ -176,6 +181,14 @@ spec:
             items:
               - key: oriso_server_discovery.py
                 path: oriso_server_discovery.py
+        {{- if eq (include "oriso.matrixUploadRateLimit.enabled" .) "true" }}
+        - name: upload-rate-limit-module
+          configMap:
+            name: matrix-homeserver-oidc
+            items:
+              - key: oriso_upload_rate_limit.py
+                path: oriso_upload_rate_limit.py
+        {{- end }}
         - name: homeserver-database-secret
           secret:
             secretName: matrix-postgres-secret
