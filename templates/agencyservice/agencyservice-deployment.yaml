@@ -147,6 +147,8 @@ spec:
                 configMapKeyRef:
                   key: SPRING_LIQUIBASE_CONTEXTS
                   name: agencyservice-configmap-env
+            - name: MANAGEMENT_ENDPOINTS_WEB_EXPOSURE_INCLUDE
+              value: "health"
             - name: MANAGEMENT_ENDPOINT_HEALTH_SHOW_DETAILS
               valueFrom:
                 configMapKeyRef:
