@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """Helm#627: opt-in ICE and pprof settings for the host-network LiveKit SFU.
 
-Defaults keep the rendered LiveKit config unchanged. livekit.rtc.udpPort and
-livekit.rtc.interfaces map to LiveKit's rtc.udp_port and
-rtc.interfaces.includes; livekit.debugHandlerPort maps to debug_handler.port.
+Defaults keep the rendered LiveKit config unchanged. livekit.rtc.udpPort maps to
+LiveKit's rtc.udp_port and also makes the default rtc.tcp_port 7881 explicit;
+livekit.rtc.interfaces maps to rtc.interfaces.includes;
+livekit.debugHandlerPort maps to debug_handler.port.
 They are refused with matrixrtcLifecycle, which uses its own config Secret.
 """
 
@@ -71,13 +72,14 @@ class LivekitRtcRenderTest(unittest.TestCase):
         self.assertEqual(config["rtc"], {
             "use_external_ip": True,
             "udp_port": 7882,
+            "tcp_port": 7881,
             "interfaces": {"includes": ["eth0"]},
         })
         self.assertEqual(config["debug_handler"], {"port": 6060})
 
     def test_each_option_renders_alone(self):
         self.assertEqual(livekit_config(render("--set", "livekit.rtc.udpPort=7882"))["rtc"],
-                         {"use_external_ip": True, "udp_port": 7882})
+                         {"use_external_ip": True, "udp_port": 7882, "tcp_port": 7881})
         self.assertEqual(livekit_config(render("--set", "livekit.rtc.interfaces={eth0,enp7s0}"))["rtc"],
                          {"use_external_ip": True, "interfaces": {"includes": ["eth0", "enp7s0"]}})
         config = livekit_config(render("--set", "livekit.debugHandlerPort=6060"))
@@ -124,6 +126,7 @@ class LivekitRtcRenderTest(unittest.TestCase):
         self.assertEqual(config["rtc"], {
             "use_external_ip": True,
             "udp_port": 7882,
+            "tcp_port": 7881,
             "interfaces": {"includes": ["eth0"]},
         })
         self.assertEqual(config["debug_handler"], {"port": 6060})
