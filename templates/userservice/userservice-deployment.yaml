@@ -397,11 +397,6 @@ spec:
                 configMapKeyRef:
                   key: MAIL_SERVICE_API_URL
                   name: userservice-configmap-env
-            - name: APPOINTMENT_SERVICE_API_URL
-              valueFrom:
-                configMapKeyRef:
-                  key: APPOINTMENT_SERVICE_API_URL
-                  name: userservice-configmap-env
             - name: SERVICE_ENCRYPTION_APPKEY
               valueFrom:
                 secretKeyRef:
