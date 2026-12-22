@@ -22,6 +22,49 @@ With `mediaScanner.enabled: true`:
 and `VITE_MEDIA_SCANNER_URL` in the frontend configmap, so clients know where
 the scanner lives. While the scanner is off that value is the empty string.
 
+## Dev intake scanner for UserService
+
+The Dev overlay also sets `userService.uploadScanner.enabled`. This adds a
+separate ClamAV process beside each UserService replica. It checks counsellor
+pictures and, with the matching UserService build, files sent through the
+legacy multipart endpoint before storage. The existing Matrix download gate
+remains independent. The sidecar never receives encryption keys from the
+browser. It cannot inspect the content of a direct encrypted Matrix upload.
+
+The chart default, Pre-Dev and production keep this sidecar off. For Dev,
+check the **actual** values supplied to the release. The cluster may have a
+separate values file. Account for the extra scanner on every replica plus the
+temporary rolling-update replica. Budget 1 GiB requested and 3 GiB maximum
+per scanner, 1 GiB ephemeral space for signatures, 32 MiB for update logs
+and 256 MiB of memory-backed temporary storage. The Dev download scanner's
+memory ceiling also rises to 3 GiB. Observe memory and signature freshness
+across a real update before expanding the rollout.
+
+1. Confirm room for the surge, image access, the restricted execution context
+   and outbound signature updates. Use the already pinned ClamAV image for
+   both the seed step and the scanner. No new application secret is needed.
+2. Roll out the sidecar **before** the matching UserService change. It listens
+   only on the replica's loopback interface. The local service port, timeout
+   and opt-in are injected into the app. No port is published. The scanner
+   starts with a copy of the bundled signatures, then freshclam updates them.
+3. Check that the normal app remains ready during warm-up. Only scan-dependent
+   requests should report that scanning is unavailable. Confirm the scanner
+   is answering and signatures are current before accepting uploads.
+4. Test a synthetic picture and an allowed attachment. Verify the approved
+   benign scanner fixture and outage cases in an isolated test stack. A
+   blocked scan must not create a message or stored file via UserService.
+5. For rollback, keep both scan gates available. Disabling the sidecar removes
+   the local scanner, its volumes and environment settings. The new server
+   then refuses affected uploads until a healthy scanner is restored. Never
+   route rejected requests to an unchecked path.
+
+Run `python3 tests/render_userservice_upload_scanner_test.py` for overlay
+checks. With the pinned image already available, run
+`python3 tests/userservice_upload_scanner_smoke.py` for the offline Docker
+check. It disables updates only in the isolated container and checks the
+actual loopback listener with a PDF, DOCX and the standard harmless scanner
+test file. It cannot confirm live signature updates or Dev capacity.
+
 ## The fail-closed contract
 
 The scan script exits non-zero for every outcome that is not a clean file, and

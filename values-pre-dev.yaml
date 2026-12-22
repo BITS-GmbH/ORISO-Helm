@@ -150,6 +150,8 @@ consultingTypeService:
 admin:
   journeysEnabled: false
 userService:
+  uploadScanner:
+    enabled: false
   erstantwort:
     journeyFirstReplyEnabled: false
   springProfilesActive: "prod"

@@ -788,6 +788,11 @@ addonService:
 
 # User service
 userService:
+  # UserService-local scanning for pictures and legacy multipart uploads (#672).
+  # Separate from the Matrix download scanner. See docs/media-scanner.md.
+  uploadScanner:
+    enabled: false
+    resources: {}
   # Chart default: `userservice` in oriso.resourceDefaults (templates/_helpers.tpl). Keys set here deep-merge over it
   # (e.g. only limits.memory); `{}` keeps the default.
   resources: {}

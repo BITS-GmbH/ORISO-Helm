@@ -1,0 +1,11 @@
+{{- if eq (include "oriso.uploadScannerEnabled" .) "true" }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: userservice-upload-clamd
+  labels:
+    app: userservice
+data:
+  clamd.conf: |-
+    {{- include "oriso.uploadScannerConfig" . | nindent 4 }}
+{{- end }}

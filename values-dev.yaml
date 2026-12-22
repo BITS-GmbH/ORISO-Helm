@@ -287,6 +287,9 @@ consultingTypeService:
   # enableDeviceDehydration: ORISO-Frontend#2637, pairs with matrix.dehydratedDevices.
   releaseToggleOverrides: "enableNewNotifications=true,enablePracticeArea=true,enableDeviceDehydration=true"
 userService:
+  # One private process per replica. Keep capacity for the rolling surge.
+  uploadScanner:
+    enabled: true
   # The old 1536Mi/2Gi came from pod metrics (#583) that measured G1's idle
   # young generation, not the live set (155-203 MB over 10 days in SigNoz).
   # Below a 1792 MiB limit the JVM picks SerialGC on its own; name it so the
@@ -426,6 +429,9 @@ matrixrtcEviction:
 # note is often detected as video/webm, so both spellings are listed.
 mediaScanner:
   enabled: true
+  # The old 2 GiB ceiling left little room for freshclam during a signature reload.
+  clamavResources:
+    limits: {memory: 3Gi}
   requestSecret:
     existingSecret: "media-scanner-request-secret"
   aiCheck:

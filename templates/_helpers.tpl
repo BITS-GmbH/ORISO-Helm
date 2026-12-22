@@ -765,6 +765,12 @@ per class through jobResources.<class>.
 Plain YAML inside the define; kept in _helpers.tpl so every template that
 includes the helpers also has the defaults. */ -}}
 {{- define "oriso.resourceDefaults" }}
+uploadClamd:
+  requests: {cpu: 200m, memory: 1Gi}
+  limits: {cpu: "1", memory: 3Gi}
+uploadClamdSeed:
+  requests: {cpu: 50m, memory: 32Mi}
+  limits: {cpu: 500m, memory: 256Mi}
 # Container resource defaults for workloads templated in this chart (Helm #701).
 #
 # Every container renders these unless the operator overrides them. An
@@ -909,3 +915,29 @@ Usage: include "oriso.positiveInteger" (dict "name" "matrix.example" "value" .Va
 {{- end -}}
 {{- $setting -}}
 {{- end }}
+
+{{/* Local INSTREAM listener shared by UserService pictures and legacy multipart uploads. */}}
+{{- define "oriso.uploadScannerEnabled" -}}
+{{- $scanner := dig "uploadScanner" "enabled" false .Values.userService -}}
+{{- if not (kindIs "bool" $scanner) -}}
+{{- fail "userService.uploadScanner.enabled must be a boolean" -}}
+{{- end -}}
+{{- $scanner -}}
+{{- end -}}
+
+{{- define "oriso.uploadScannerConfig" -}}
+User clamav
+LocalSocket /tmp/clamd.sock
+FixStaleSocket yes
+TCPAddr 127.0.0.1
+TCPSocket 3310
+TemporaryDirectory /tmp
+StreamMaxLength 5M
+MaxFileSize 32M
+MaxScanSize 100M
+MaxThreads 4
+MaxQueue 8
+AlertExceedsMax yes
+AlertEncrypted yes
+ConcurrentDatabaseReload no
+{{- end -}}
