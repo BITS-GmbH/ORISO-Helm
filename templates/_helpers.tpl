@@ -900,3 +900,12 @@ Usage: include "oriso.positiveInteger" (dict "name" "matrix.example" "value" .Va
 {{- end -}}
 {{- $number -}}
 {{- end }}
+
+{{/* The upload limit in Synapse is on unless it is switched off (ORISO-Helm#99). */}}
+{{- define "oriso.matrixUploadRateLimit.enabled" -}}
+{{- $setting := toString (dig "enabled" true (.Values.matrix.uploadRateLimit | default dict)) -}}
+{{- if not (has $setting (list "true" "false")) -}}
+{{- fail "matrix.uploadRateLimit.enabled must be true or false" -}}
+{{- end -}}
+{{- $setting -}}
+{{- end }}

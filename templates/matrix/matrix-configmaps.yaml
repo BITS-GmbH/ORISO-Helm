@@ -101,7 +101,7 @@ data:
 
     {{- $groupPolicyModule := eq (include "oriso.matrixGroupPolicy.enabled" $) "true" }}
     {{- $uploadLimit := .Values.matrix.uploadRateLimit | default dict }}
-    {{- $uploadLimitModule := ne (toString (dig "enabled" true $uploadLimit)) "false" }}
+    {{- $uploadLimitModule := eq (include "oriso.matrixUploadRateLimit.enabled" $) "true" }}
     {{- if or $groupPolicyModule $uploadLimitModule }}
     modules:
       {{- if $groupPolicyModule }}

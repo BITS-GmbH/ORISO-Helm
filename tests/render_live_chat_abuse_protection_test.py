@@ -127,8 +127,14 @@ class UploadRateLimitTest(unittest.TestCase):
         self.assertEqual(config_map["data"][MODULE_FILE].strip(), source.strip())
 
         pod = find(documents, "Deployment", "matrix-synapse")["spec"]["template"]["spec"]
-        volume = next(v for v in pod["volumes"] if v["name"] == "server-discovery-module")
-        self.assertIn({"key": MODULE_FILE, "path": MODULE_FILE}, volume["configMap"]["items"])
+        volume = next(v for v in pod["volumes"] if v["name"] == "upload-rate-limit-module")
+        self.assertEqual(
+            volume["configMap"],
+            {
+                "name": "matrix-homeserver-oidc",
+                "items": [{"key": MODULE_FILE, "path": MODULE_FILE}],
+            },
+        )
         container = pod["containers"][0]
         mount = next(m for m in container["volumeMounts"] if m["name"] == volume["name"])
         python_path = next(e["value"] for e in container["env"] if e["name"] == "PYTHONPATH")
