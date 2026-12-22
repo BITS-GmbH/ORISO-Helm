@@ -33,6 +33,9 @@ spec:
       maxUnavailable: 25%
   template:
     metadata:
+      annotations:
+        # config.json is mounted with subPath: a running pod never sees a change.
+        checksum/config: {{ include (print $.Template.BasePath "/element-call/element-call-configmap.yaml") . | sha256sum }}
       labels:
         app: element-call
     spec:

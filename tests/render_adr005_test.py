@@ -360,6 +360,21 @@ def main() -> None:
             delay == "24h",
             f"max_event_delay_duration enables MSC4140 with a 24h ceiling; got {delay!r}",
         )
+        # The call ends itself after 10 failed keep-alives in a row (matrix-js-sdk
+        # default). Ten waits must outlast the server's own leave delay, or a short
+        # network gap ends a call the server still holds.
+        rtc = json.loads(cm_a["element-call-config"]["data"]["config.json"])[
+            "matrix_rtc_session"
+        ]
+        for key in (
+            "network_error_retry_ms",
+            "delayed_leave_event_restart_local_timeout_ms",
+        ):
+            wait = rtc.get(key, 0)
+            check(
+                10 * wait > rtc["delayed_leave_event_delay_ms"],
+                f"10 x {key} outlasts delayed_leave_event_delay_ms; got {wait!r}",
+            )
 
         finalize()
     finally:
