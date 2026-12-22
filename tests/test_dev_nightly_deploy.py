@@ -14,12 +14,11 @@ SERVICES = (
     "consultingtypeservice",
     "userservice",
     "tenantservice",
-    "livekit-token-service",
     "element-call",
+    "addonservice",
     "admin",
     "frontend",
     "health-dashboard",
-    "status-page",
     "storybook-admin",
     "storybook-frontend",
 )
@@ -143,6 +142,7 @@ exec "$@"
                         self.assertNotIn("finished successfully", output)
                 else:
                     self.assertIn("agencyservice complete", recorded)
+                    self.assertIn("addonservice start", recorded)
                     self.assertIn("admin start", recorded)
                     # Room for the 15-minute HEAD image wait plus the rollout (Helm #183).
                     durations = Path(f"{events}.timeout").read_text().split()
