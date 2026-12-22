@@ -206,8 +206,8 @@ data:
   SPRING_DATA_REDIS_HOST: {{ .Values.userService.redisHost | default "redis" | quote }}
   SPRING_DATA_REDIS_PORT: {{ .Values.userService.redisPort | default 6379 | quote }}
   CONSULTANT_AVAILABILITY_REDIS_TTL_SECONDS: {{ .Values.userService.consultantAvailabilityRedisTtlSeconds | default 120 | quote }}
-  MANAGEMENT_ENDPOINT_HEALTH_SHOW_DETAILS: "always"
-  MANAGEMENT_ENDPOINT_HEALTH_SHOW_COMPONENTS: "always"
+  MANAGEMENT_ENDPOINT_HEALTH_SHOW_DETAILS: "when-authorized"
+  MANAGEMENT_ENDPOINT_HEALTH_SHOW_COMPONENTS: "when-authorized"
   MATRIX_GROUP_POLICY_ENABLED: {{ include "oriso.matrixGroupPolicy.enabled" . | quote }}
   MATRIX_GROUP_PARTICIPATION_HISTORY_URL: "http://matrix-group-history:8801/oriso-internal/group-participation-history"
   MATRIX_API_URL: {{ .Values.matrix.matrixApiUrl }}

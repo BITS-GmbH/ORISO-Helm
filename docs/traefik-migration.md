@@ -41,7 +41,7 @@ DNS or the load balancer. Nothing in this change switches traffic.
 | `rewrite-target` | `replacePathRegex`; regexes end in `.*$` where nginx dropped the rest of the URI (`/service/tenant/<id>`) |
 | `permanent-redirect` (Element Call host, legacy room links, Storybook) | `redirectRegex` to the fixed URL |
 | Permissions-Policy snippet / custom headers | `headers.permissionsPolicy` on the same routes |
-| `enable-cors` (UserService, `/livekit/jwt`) | `headers.accessControl*`; preflights are answered at the edge (200 instead of 204). UserService sends a literal `*` without `allowCredentials`, because with it Traefik echoes any `Origin` and would allow credentialed cross-site reads that nginx's `*` never allows |
+| `enable-cors` (UserService, `/livekit/jwt`) | `headers.accessControl*`; preflights are answered at the edge (200 instead of 204). UserService allows only the configured platform origin (HTTPS by default), without cross-origin credentials |
 | `limit-rps`/`limit-rpm` × burst multiplier, `limit-whitelist`, 429 | `rateLimit` (average, period, burst = rate × multiplier); exempt CIDRs as a higher-priority `ClientIP` route; Traefik answers 429 |
 | `proxy-body-size` (default 1m, Matrix 10m, add-ons 16m, scanner, RUM 32k, E2E 256k) | `buffering.maxRequestBodyBytes` → 413, only on non-GET/HEAD routes so downloads, long polls and WebSockets stream unbuffered |
 | `auth-url` (account inactivity gate) + `auth-proxy-set-headers` | `forwardAuth` (GET) forwarding only `Authorization`, `Cookie`, `X-Tenant-Id`, `tenantId` |
@@ -52,6 +52,25 @@ DNS or the load balancer. Nothing in this change switches traffic.
 | SigNoz snippets (method, encoding, rewrite) | Routed through the existing SigNoz route gateway |
 | `proxy-read/send-timeout` 3600 (SFU), scanner timeouts | Traefik has no backend timeout by default; WebSockets are proxied natively |
 | `enable-access-log: false` on the SFU | `observability.accessLogs: false` on the SFU route |
+
+## Private Keycloak administration
+
+Leave `global.keycloak.privateAdministration` off until operators have a
+separate, tested route to Keycloak through a private network or VPN. This
+setting does not provision that route. Verify operator sign-in, emergency
+access, service accounts, provisioning and account recovery through the
+private route first. Check how services resolve the configured Keycloak
+hostname. Services that reach the admin API through the public controller
+will lose access when the setting is enabled.
+
+When enabled, both public controllers refuse Keycloak administration and
+the master realm. The restriction takes precedence over token rate limits
+and their exemptions. The app realm, its browser sign-in, sign-out and
+the ORISO Admin application keep their existing routes. Keep the public
+issuer unchanged. Verify client and service flows before promotion and
+record the controller, release and rollback values. If an operator loses
+access, restore the previous chart setting through the private control
+plane and confirm access again. Review any separately managed gateways.
 
 ## Prerequisites on the Traefik installation
 

@@ -103,7 +103,7 @@ spec:
     permanent: true
 {{- end }}
 ---
-# enable-cors on the UserService routes (ingress-nginx defaults: origin *, credentials, max age 1728000).
+# Match the UserService NGINX annotations.
 apiVersion: traefik.io/v1alpha1
 kind: Middleware
 metadata:
@@ -113,9 +113,8 @@ metadata:
     {{- include "oriso.traefik.labels" . | nindent 4 }}
 spec:
   headers:
-    # Literal "*" like nginx. With allowCredentials Traefik would echo any Origin and
-    # allow credentialed cross-site reads, which nginx's "*" never does.
-    accessControlAllowOriginList: ["*"]
+    accessControlAllowOriginList: [{{ include "oriso.publicOrigin" . | quote }}]
+    addVaryHeader: true
     accessControlAllowCredentials: false
     accessControlAllowMethods: [GET, POST, PUT, PATCH, DELETE, OPTIONS]
     accessControlAllowHeaders: [Authorization, Content-Type, Cache-Control, Pragma, Expires, X-CSRF-Token, x-csrf-token, X-Requested-With, X-WHITELIST-HEADER, acceptlanguage, accept-language, x-tenant-id, X-Tenant-Id, agencyId]

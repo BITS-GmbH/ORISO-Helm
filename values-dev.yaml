@@ -30,6 +30,9 @@ online-counseling-mariadb:
   podDisruptionBudget:
     enabled: true
 
+frontend:
+  disallowCrawlers: true
+
 global:
   # HealthDashboard#58: the Helm image inventory on /health needs a Keycloak
   # login with the `view-helm-images` role on the `health-dashboard` client.

@@ -63,6 +63,14 @@ caseInsensitive (for rate-limited and blocked paths, as nginx matched them).
 {{- $groups = append $groups (dict "name" "keycloak-token-rate-limit-ingress" "routes" $tokenRoutes) }}
 {{- end }}
 
+{{- $privateRoutes := list }}
+{{- range $path := fromJsonArray (include "oriso.keycloakPrivatePaths" .) }}
+{{- $privateRoutes = append $privateRoutes (dict "kind" "regex" "path" $path "caseInsensitive" true "service" "keycloak" "port" 8080 "middlewares" (list "traefik-hsts" "traefik-deny-all") "bodyLimit" "0") }}
+{{- end }}
+{{- if $privateRoutes }}
+{{- $groups = append $groups (dict "name" "keycloak-private-administration" "routes" $privateRoutes) }}
+{{- end }}
+
 {{- /* Rewritten API routes */}}
 {{- $strip := concat (list "traefik-hsts") $gate (list "traefik-strip-service") }}
 {{- $corsStrip := concat (list "traefik-hsts" "traefik-cors-service") $gate (list "traefik-strip-service") }}

@@ -77,5 +77,5 @@ data:
   MANAGEMENT_TRACING_EXPORT_OTLP_ENABLED: {{ include "oriso.observabilityEnabled" . | quote }}
   MANAGEMENT_OTLP_METRICS_EXPORT_URL: "http://{{ include "oriso.otlpCollectorHost" . }}/v1/metrics"
   MANAGEMENT_OTLP_METRICS_EXPORT_ENABLED: {{ include "oriso.observabilityEnabled" . | quote }}
-  MANAGEMENT_ENDPOINT_HEALTH_SHOW_DETAILS: "always"
-  MANAGEMENT_ENDPOINT_HEALTH_SHOW_COMPONENTS: "always"
+  MANAGEMENT_ENDPOINT_HEALTH_SHOW_DETAILS: "when-authorized"
+  MANAGEMENT_ENDPOINT_HEALTH_SHOW_COMPONENTS: "when-authorized"
