@@ -926,10 +926,14 @@ Usage: include "oriso.positiveInteger" (dict "name" "matrix.example" "value" .Va
 {{- end -}}
 
 {{- define "oriso.uploadScannerConfig" -}}
+{{- $address := .Values.userService.uploadScanner.bindAddress -}}
+{{- if or (not (kindIs "string" $address)) (ne $address "127.0.0.1") -}}
+{{- fail "userService.uploadScanner.bindAddress must match the loopback client" -}}
+{{- end -}}
 User clamav
 LocalSocket /tmp/clamd.sock
 FixStaleSocket yes
-TCPAddr 127.0.0.1
+TCPAddr {{ $address }}
 TCPSocket 3310
 TemporaryDirectory /tmp
 StreamMaxLength 5M

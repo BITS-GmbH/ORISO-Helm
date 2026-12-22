@@ -110,6 +110,12 @@ class UploadScannerTest(unittest.TestCase):
         self.assertEqual(next(c for c in media["containers"] if c["name"] == "clamav")
                          ["resources"]["limits"]["memory"], "3Gi")
 
+    def test_scanner_address_must_match_the_local_userservice_client(self):
+        for address in ("0.0.0.0", "127.0.0.2", "::", "localhost", "127.0.0.1\nTCPAddr 0.0.0.0", ""):
+            with self.subTest(address=address):
+                render(DEV, extra=("--set-string", "userService.uploadScanner.bindAddress=" + address),
+                       error="userService.uploadScanner.bindAddress must match the loopback client")
+
     def test_invalid_activation_or_unpinned_image_stops_the_render(self):
         render(DEV, extra=("--set-string", "userService.uploadScanner.enabled=false"),
                error="userService.uploadScanner.enabled must be a boolean")

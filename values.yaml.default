@@ -792,6 +792,8 @@ userService:
   # Separate from the Matrix download scanner. See docs/media-scanner.md.
   uploadScanner:
     enabled: false
+    # Must match the private IPv4 loopback client used by UserService.
+    bindAddress: "127.0.0.1"
     resources: {}
   # Chart default: `userservice` in oriso.resourceDefaults (templates/_helpers.tpl). Keys set here deep-merge over it
   # (e.g. only limits.memory); `{}` keeps the default.
