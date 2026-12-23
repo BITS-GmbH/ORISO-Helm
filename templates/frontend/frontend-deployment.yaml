@@ -1,3 +1,21 @@
+{{- $sessions := dig "appSession" dict .Values.frontend -}}
+{{- if not (kindIs "map" $sessions) -}}{{ fail "frontend.appSession must be a mapping" }}{{- end -}}
+{{- range $k, $_ := $sessions -}}
+  {{- if not (has $k (list "mode" "existingSecret")) -}}{{ fail "frontend.appSession only accepts mode and existingSecret" }}{{- end -}}
+{{- end -}}
+{{- $mode := dig "mode" "off" $sessions -}}
+{{- if not (has $mode (list "off" "drain" "active")) -}}{{ fail "frontend.appSession.mode must be off, drain or active" }}{{- end -}}
+{{- $store := dig "existingSecret" "" $sessions -}}
+{{- $realm := .Values.global.keycloak.realm -}}
+{{- if ne $mode "off" -}}
+  {{- if not (and (kindIs "bool" .Values.global.enableTls) .Values.global.enableTls) -}}{{ fail "frontend.appSession requires global.enableTls=true" }}{{- end -}}
+  {{- if not (and (kindIs "string" $realm) (regexMatch "^[a-zA-Z0-9_-][a-zA-Z0-9._-]*$" $realm) (ne $realm "your-realm")) -}}
+    {{- fail "frontend.appSession requires a configured global.keycloak.realm" -}}
+  {{- end -}}
+  {{- if not (and (kindIs "string" $store) (le (len $store) 63) (regexMatch "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$" $store)) -}}
+    {{- fail "frontend.appSession.existingSecret must name an existing secret (one DNS label)" -}}
+  {{- end -}}
+{{- end -}}
 apiVersion: apps/v1
 kind: Deployment
 metadata: 
@@ -38,6 +56,22 @@ spec:
         - image: {{ include "oriso.immutableImage" (list "frontend.image" .Values.frontend.image) | quote }}
           name: frontend          
           imagePullPolicy: {{ include "oriso.imagePullPolicy" . | quote }}
+          {{- if ne $mode "off" }}
+          # Keep settings and credential reference in one ReplicaSet. Restarting
+          # an older pod must not activate a mode without its matching store.
+          env:
+            - name: APP_SESSION_MODE
+              value: {{ $mode | quote }}
+            - name: APP_SESSION_ORIGIN
+              value: {{ include "oriso.publicOrigin" . | quote }}
+            - name: APP_SESSION_ISSUER
+              value: {{ printf "%s/auth/realms/%s" (include "oriso.publicOrigin" .) $realm | quote }}
+            - name: APP_SESSION_REDIS_URL
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $store | quote }}
+                  key: url
+          {{- end }}
           envFrom:
             - configMapRef:
                 name: frontend-configmap
