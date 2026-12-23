@@ -677,6 +677,10 @@ online-counseling-keycloak:
 
 # Agency service
 agencyService:
+  # For new Matrix accounts only. All readers and rollback images must
+  # understand the provisioning marker. Retain the existing encryption key.
+  # See runbooks/app-sessions-and-agency-identity.md.
+  matrixIdentityOnly: false
   replicas: 1
   image: "ghcr.io/openresilienceinitiative/oriso-agencyservice:dev"
   # Deletion-log outbox (OBP 2.1 #130). With task identities on, an AgencyService image older
@@ -980,6 +984,11 @@ userService:
 
 # Frontend
 frontend:
+  # Opt in only with a compatible App image and a dedicated TLS store.
+  # See runbooks/app-sessions-and-agency-identity.md. No URL belongs here.
+  appSession:
+    mode: "off"
+    existingSecret: ""
   # Mount a crawler exclusion file only on explicitly selected test deployments.
   disallowCrawlers: false
   replicas: 1

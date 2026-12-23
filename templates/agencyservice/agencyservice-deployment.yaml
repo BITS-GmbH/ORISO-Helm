@@ -1,4 +1,6 @@
 {{- $scenarioEnabled := dig "taskIdentities" "enabled" false .Values.global.keycloak -}}
+{{- $identityOnly := dig "matrixIdentityOnly" false .Values.agencyService -}}
+{{- if not (kindIs "bool" $identityOnly) -}}{{ fail "agencyService.matrixIdentityOnly must be a boolean" }}{{- end -}}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -258,6 +260,10 @@ spec:
                 secretKeyRef:
                   key: MATRIX_REGISTRATION_SHARED_SECRET
                   name: agencyservice-secret
+            {{- if $identityOnly }}
+            - name: SERVICE_ENCRYPTION_AGENCY_MATRIX_IDENTITY_ONLY
+              value: "true"
+            {{- end }}
             - name: SERVICE_ENCRYPTION_APPKEY
               valueFrom:
                 secretKeyRef:
