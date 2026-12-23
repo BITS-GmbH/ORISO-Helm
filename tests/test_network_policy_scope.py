@@ -129,5 +129,16 @@ class NetworkPolicyScopeTest(unittest.TestCase):
                     config_map = resources["ConfigMap", f"{name}-configmap-env"]
                     self.assertFalse("JAVA_OPTS" in config_map["data"])
                     deployment = resources["Deployment", name]
-                    [container] = deployment["spec"]["template"]["spec"]["containers"]
-                    self.assertFalse(any(entry["name"] == "JAVA_OPTS" for entry in container["env"]))
+                    containers = deployment["spec"]["template"]["spec"]["containers"]
+                    expected = [name]
+                    if (profile, name) == ("dev", "userservice"):
+                        expected.append("upload-clamd")
+                    self.assertCountEqual([c["name"] for c in containers], expected)
+                    for container in containers:
+                        if container["name"] == "upload-clamd":
+                            self.assertNotIn("ports", container)
+                        else:
+                            self.assertIn("env", container)
+                        self.assertFalse(any(
+                            entry["name"] == "JAVA_OPTS" for entry in container.get("env", [])
+                        ))

@@ -185,9 +185,14 @@ jobs:
         # A missing Docker fails the step instead of skipping. The step limit
         # stays above the test's own waits (2x clamd start, scanner start), so
         # a slow runner fails with the test's ClamAV/scanner logs. It runs
-        # last, so a Docker Hub or ClamAV hiccup never hides the results of the
+        # with the other Docker proof at the end so a registry failure cannot hide the
         # unrelated contracts and guardrails above.
         timeout-minutes: 15
         env:
           ORISO_REQUIRE_MEDIA_SCANNER_DOCKER: "1"
         run: python tests/media_scanner_eicar_test.py
+
+      - name: Check the Dev UserService upload scanner offline
+        # The media proof already fetched this exact ClamAV image.
+        timeout-minutes: 5
+        run: python tests/userservice_upload_scanner_smoke.py

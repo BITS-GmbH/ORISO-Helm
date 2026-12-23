@@ -35,6 +35,38 @@ kubectl -n ingress-nginx rollout restart deployment/ingress-nginx-controller
 kubectl -n ingress-nginx rollout status deployment/ingress-nginx-controller
 ```
 
+## Dev HTTPS policy and readback
+
+The settings in [dev-ingress-tls.yaml](dev-ingress-tls.yaml) are a candidate for
+the **external Dev controller**. Installing this app chart does not apply them.
+The file documents TLS 1.2 and 1.3, the permitted TLS 1.2 suites, disabled session
+tickets and a one-year HSTS minimum. TLS 1.3 suites remain under the TLS library's
+own policy. Keep a stricter current policy. Avoid reducing an existing HSTS age
+or enabling an older protocol to match the example.
+
+Before an operator change, confirm the cluster, TLS termination point, supported
+clients and certificate types. Save the current controller settings in the
+operator's private rollback record. Reconcile only the selected keys with the
+approved configuration. Preserve the access log, HTTP/2 setting, routing rules
+and namespace restrictions above. Do not copy the candidate over the ConfigMap.
+
+The following read-only check expects an explicitly selected Dev context. Only
+the five policy fields reach the script. It does not read key material.
+
+```sh
+kubectl --context "$APPROVED_DEV_CONTEXT" -n ingress-nginx get configmap ingress-nginx-controller -o json \
+  | jq '.data | with_entries(select(.key as $k | ["ssl-protocols","ssl-ciphers","ssl-session-tickets","hsts","hsts-max-age"] | index($k)))' \
+  | python3 scripts/check_dev_ingress_tls.py
+```
+
+A missing explicit value is a request for evidence. Defaults and a different
+upstream TLS terminator may give the same result. After the approved rollout,
+verify that each serving replica loaded the policy and record its image and
+configuration revision. Check the ordinary login, second factor, WebSocket
+connection, upload and encrypted call flows with the supported browsers. Keep
+the previous working configuration available. Store release evidence privately.
+This offline check cannot certify the running connection.
+
 ## Namespace scope
 
 The controller serves only Ingresses in `caritas` and reads Secrets there and in

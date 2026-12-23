@@ -1,3 +1,4 @@
+{{- $scanUploads := eq (include "oriso.uploadScannerEnabled" .) "true" -}}
 {{- $scenarioEnabled := dig "taskIdentities" "enabled" false .Values.global.keycloak -}}
 {{- $appointmentEncryption := .Values.userService.appointmentEncryption | default dict -}}
 {{- $encryptionEnabled := eq (toString $appointmentEncryption.enabled) "true" -}}
@@ -35,6 +36,9 @@ spec:
       # ConfigMap-backed env vars do not change in running Pods. This annotation
       # makes an opt-out replace Pods before they can keep sending pending copy.
       annotations:
+        {{- if $scanUploads }}
+        checksum/upload-scanner: {{ include "oriso.uploadScannerConfig" . | sha256sum }}
+        {{- end }}
         checksum/config-env: {{ include (print $.Template.BasePath "/userservice/userservice-configmap-env.yaml") . | sha256sum }}
         checksum/backend-service-clients: {{ include "oriso.backendServiceClientsChecksum" . | quote }}
         checksum/group-policy: {{ include "oriso.matrixGroupPolicy.userServiceChecksum" . | quote }}
@@ -59,11 +63,35 @@ spec:
       automountServiceAccountToken: false
       securityContext:
         {{- include "oriso.podSecurityContext" (dict "user" 65532) | nindent 8 }}
+      {{- if $scanUploads }}
+      # Seed a writable, per-pod database without hiding the image's signatures at cold start.
+      initContainers:
+        - name: upload-clamd-seed
+          image: {{ include "oriso.digestPinnedImage" (list "mediaScanner.clamavImage" .Values.mediaScanner.clamavImage) | quote }}
+          imagePullPolicy: {{ include "oriso.imagePullPolicy" . | quote }}
+          command: ["/bin/sh", "-ec", "cp -R /var/lib/clamav/. /bootstrap/ && test -s /bootstrap/main.cvd"]
+          resources: {{- include "oriso.resources" (dict "root" $ "name" "uploadClamdSeed" "values" (dict)) | nindent 12 }}
+          securityContext:
+            runAsUser: 100
+            runAsGroup: 101
+            {{- include "oriso.containerSecurityContext" (dict) | nindent 12 }}
+          volumeMounts:
+            - name: upload-clamd-db
+              mountPath: /bootstrap
+      {{- end }}
       containers:
         - name: userservice
           image: {{ include "oriso.immutableImage" (list "userService.image" .Values.userService.image) | quote }}
           imagePullPolicy: {{ include "oriso.imagePullPolicy" . | quote }}
           env:
+            {{- if $scanUploads }}
+            - name: CONSULTANT_PICTURE_SCANNER_ENABLED
+              value: "true"
+            - name: CONSULTANT_PICTURE_SCANNER_PORT
+              value: "3310"
+            - name: CONSULTANT_PICTURE_SCANNER_TIMEOUT_MILLIS
+              value: "10000"
+            {{- end }}
             {{- with (.Values.userService.jvm | default dict) }}
             {{- with .toolOptions }}
             # -Xmx here takes precedence over the image's -XX:MaxRAMPercentage=75.
@@ -882,7 +910,49 @@ spec:
               name: tmp
             - mountPath: /import
               name: userservice-import
+        {{- if $scanUploads }}
+        - name: upload-clamd
+          image: {{ include "oriso.digestPinnedImage" (list "mediaScanner.clamavImage" .Values.mediaScanner.clamavImage) | quote }}
+          imagePullPolicy: {{ include "oriso.imagePullPolicy" . | quote }}
+          command: ["/init-unprivileged"]
+          resources: {{- include "oriso.resources" (dict "root" $ "name" "uploadClamd" "values" .Values.userService.uploadScanner.resources) | nindent 12 }}
+          securityContext:
+            runAsUser: 100
+            runAsGroup: 101
+            {{- include "oriso.containerSecurityContext" (dict) | nindent 12 }}
+          # Only scan-dependent requests should wait for signatures. A TCP readiness
+          # probe would also require listening on the pod's network interface.
+          livenessProbe:
+            exec:
+              command: ["clamdscan", "--ping=1:1"]
+            initialDelaySeconds: 240
+            timeoutSeconds: 5
+            periodSeconds: 30
+            failureThreshold: 6
+          volumeMounts:
+            - name: upload-clamd-config
+              mountPath: /etc/clamav/clamd.conf
+              subPath: clamd.conf
+              readOnly: true
+            - name: upload-clamd-db
+              mountPath: /var/lib/clamav
+            - name: upload-clamd-logs
+              mountPath: /var/log/clamav
+            - name: upload-clamd-tmp
+              mountPath: /tmp
+        {{- end }}
       volumes:
+        {{- if $scanUploads }}
+        - name: upload-clamd-config
+          configMap:
+            name: userservice-upload-clamd
+        - name: upload-clamd-db
+          emptyDir: {sizeLimit: 1Gi}
+        - name: upload-clamd-logs
+          emptyDir: {sizeLimit: 32Mi}
+        - name: upload-clamd-tmp
+          emptyDir: {medium: Memory, sizeLimit: 256Mi}
+        {{- end }}
         - name: tmp
           emptyDir: {}
         - name: userservice-import

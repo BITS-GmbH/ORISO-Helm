@@ -1,0 +1,8 @@
+# Candidate values for the Dev cluster's external ingress-nginx ConfigMap only.
+# Keep stricter existing settings. No effect from installing the application chart.
+data:
+  ssl-protocols: "TLSv1.2 TLSv1.3"
+  ssl-ciphers: "ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-RSA-AES128-GCM-SHA256:ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384:ECDHE-ECDSA-CHACHA20-POLY1305:ECDHE-RSA-CHACHA20-POLY1305"
+  ssl-session-tickets: "false"
+  hsts: "true"
+  hsts-max-age: "31536000"
